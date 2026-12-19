@@ -1,6 +1,10 @@
 import filenamify from 'filenamify';
 import type {AxelorMeta} from '../../shared/protocol.js';
 
+const MAX_SEGMENT = 120;
+/** Field names are short in Axelor; cap them so the record name keeps most of the budget. */
+const MAX_FIELD = 40;
+
 const languageExtensions: Record<string, string> = {
 	xml: 'xml',
 	groovy: 'groovy',
@@ -18,9 +22,9 @@ export function languageToExtension(monacoLang: string): string {
 	return languageExtensions[monacoLang] ?? 'txt';
 }
 
-/** Makes one path segment safe on all platforms: reserved chars, Windows names, trailing dots/spaces. */
-function safeSegment(name: string): string {
-	let segment = filenamify(name, {replacement: '-', maxLength: 120}).replace(/[. ]+$/, '');
+/** Makes one path segment safe on all platforms: reserved chars, Windows names, trailing dots/spaces, length. */
+function safeSegment(name: string, maxLength = MAX_SEGMENT): string {
+	let segment = filenamify(name, {replacement: '-', maxLength}).replace(/[. ]+$/, '');
 	if (segment === '') {
 		segment = 'untitled';
 	}
@@ -32,20 +36,23 @@ function safeSegment(name: string): string {
 	return segment;
 }
 
-/** `<host>/<model>/<id>-<recordName>.<field>.<ext>` for a record field. */
+/** `<host>/<model>/<id>-<recordName>.<field>.<ext>`; the basename is capped at 120 chars as a whole. */
 export function recordRelPath(meta: AxelorMeta): string {
-	const host = new URL(meta.origin).host.replace(':', '_');
+	const host = safeSegment(new URL(meta.origin).host.replace(/:/g, '_'));
+	const model = safeSegment(meta.model);
 	const ext = languageToExtension(meta.language);
-	return [
-		safeSegment(host),
-		safeSegment(meta.model),
-		`${meta.id}-${safeSegment(meta.recordName)}.${safeSegment(meta.field)}.${ext}`,
-	].join('/');
+	const field = safeSegment(meta.field, MAX_FIELD);
+	const prefix = `${meta.id}-`;
+	const suffix = `.${field}.${ext}`;
+	const name = safeSegment(meta.recordName, MAX_SEGMENT - prefix.length - suffix.length);
+	return [host, model, `${prefix}${name}${suffix}`].join('/');
 }
 
-/** `ghosttext/<HH-MM-SS>-<title>.txt` for clients that are not Axelor records. */
+/** `ghosttext/<HH-MM-SS>-<title>.txt` for clients that are not Axelor records; basename capped at 120 chars. */
 export function ghostTextRelPath(title: string, now: Date): string {
 	const pad = (n: number) => String(n).padStart(2, '0');
-	const time = `${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
-	return `ghosttext/${time}-${safeSegment(title)}.txt`;
+	const prefix = `${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}-`;
+	const suffix = '.txt';
+	const name = safeSegment(title, MAX_SEGMENT - prefix.length - suffix.length);
+	return `ghosttext/${prefix}${name}${suffix}`;
 }

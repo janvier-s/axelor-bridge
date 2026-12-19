@@ -38,6 +38,34 @@ describe('recordRelPath', () => {
 		expect(rel.startsWith('erp.example.com_8443/')).toBe(true);
 	});
 
+	test('replaces every colon in the host', () => {
+		const rel = recordRelPath({...meta, origin: 'http://[::1]:8080'});
+		expect(rel.startsWith('[__1]_8080/')).toBe(true);
+	});
+
+	test('whole basename fits 120 chars for hostile record name', () => {
+		const rel = recordRelPath({...meta, recordName: 'é'.repeat(300)});
+		expect(rel.split('/')[2].length).toBeLessThanOrEqual(120);
+	});
+
+	test('whole basename fits 120 chars for long field name', () => {
+		const rel = recordRelPath({...meta, field: 'f'.repeat(300)});
+		expect(rel.split('/')[2].length).toBeLessThanOrEqual(120);
+	});
+
+	test('every segment fits 120 chars', () => {
+		const rel = recordRelPath({
+			...meta,
+			origin: `https://${'h'.repeat(300)}.example.com`,
+			model: 'm'.repeat(300),
+			recordName: 'é'.repeat(300),
+			field: 'f'.repeat(300),
+		});
+		for (const segment of rel.split('/')) {
+			expect(segment.length).toBeLessThanOrEqual(120);
+		}
+	});
+
 	test('record name with trailing dots and spaces is cleaned', () => {
 		const rel = recordRelPath({...meta, recordName: 'Report. . '});
 		expect(rel).toBe('erp.example.com/com.axelor.studio.db.AppBuilder/42-Report.xml.xml');
@@ -64,6 +92,12 @@ describe('ghostTextRelPath', () => {
 	test('uses HH-MM-SS timestamp and sanitised title', () => {
 		const now = new Date(2026, 11, 19, 9, 4, 7);
 		expect(ghostTextRelPath('Page: <Home>', now)).toBe('ghosttext/09-04-07-Page- -Home.txt');
+	});
+
+	test('whole basename fits 120 chars for long title', () => {
+		const now = new Date(2026, 11, 19, 12, 0, 0);
+		const rel = ghostTextRelPath('y'.repeat(300), now);
+		expect(rel.split('/')[1].length).toBeLessThanOrEqual(120);
 	});
 
 	test('never produces a Windows reserved or dotted segment', () => {
