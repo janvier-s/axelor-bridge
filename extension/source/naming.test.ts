@@ -53,6 +53,28 @@ describe('recordRelPath', () => {
 		expect(rel.split('/')[2].length).toBeLessThanOrEqual(120);
 	});
 
+	test('fields sharing a long prefix but different tails stay distinct', () => {
+		const prefix = 'p'.repeat(60);
+		const a = recordRelPath({...meta, field: `${prefix}AAA`, language: 'xml'});
+		const b = recordRelPath({...meta, field: `${prefix}BBB`, language: 'xml'});
+		expect(a).not.toBe(b);
+		expect(a.split('/')[2].length).toBeLessThanOrEqual(120);
+		expect(b.split('/')[2].length).toBeLessThanOrEqual(120);
+	});
+
+	test('does not split surrogate pairs when truncating', () => {
+		const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+		const rel = recordRelPath({...meta, recordName: `${'x'.repeat(72)}😀😀`, field: `${'f'.repeat(39)}😀`});
+		expect(rel).not.toMatch(lone);
+		expect(rel.split('/')[2].length).toBeLessThanOrEqual(120);
+	});
+
+	test('untruncated values are unchanged by the hash suffix logic', () => {
+		expect(recordRelPath({...meta, recordName: 'Short', field: 'xml'})).toBe(
+			'erp.example.com/com.axelor.studio.db.AppBuilder/42-Short.xml.xml',
+		);
+	});
+
 	test('every segment fits 120 chars', () => {
 		const rel = recordRelPath({
 			...meta,
@@ -97,6 +119,13 @@ describe('ghostTextRelPath', () => {
 	test('whole basename fits 120 chars for long title', () => {
 		const now = new Date(2026, 11, 19, 12, 0, 0);
 		const rel = ghostTextRelPath('y'.repeat(300), now);
+		expect(rel.split('/')[1].length).toBeLessThanOrEqual(120);
+	});
+
+	test('does not split surrogate pairs in a long title', () => {
+		const now = new Date(2026, 11, 19, 12, 0, 0);
+		const rel = ghostTextRelPath(`${'t'.repeat(106)}😀`, now);
+		expect(rel).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
 		expect(rel.split('/')[1].length).toBeLessThanOrEqual(120);
 	});
 

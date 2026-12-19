@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import filenamify from 'filenamify';
 import type {AxelorMeta} from '../../shared/protocol.js';
 
@@ -22,11 +23,39 @@ export function languageToExtension(monacoLang: string): string {
 	return languageExtensions[monacoLang] ?? 'txt';
 }
 
-/** Makes one path segment safe on all platforms: reserved chars, Windows names, trailing dots/spaces, length. */
+const HASH_LENGTH = 8;
+
+/** Short deterministic hash of the full original input, so truncated names stay distinct. */
+function hashOf(input: string): string {
+	return createHash('sha256').update(input).digest('hex').slice(0, HASH_LENGTH);
+}
+
+/** Longest prefix of `s` within `maxUnits` UTF-16 units that never splits a surrogate pair. */
+function prefixWithin(s: string, maxUnits: number): string {
+	let out = '';
+	for (const ch of s) {
+		if (out.length + ch.length > maxUnits) {
+			break;
+		}
+
+		out += ch;
+	}
+
+	return out;
+}
+
+/**
+ * Makes one path segment safe on all platforms: reserved chars, Windows names, trailing dots/spaces.
+ * Values longer than `maxLength` are cut at a code-point boundary and suffixed with `-<hash>` of the original input.
+ */
 function safeSegment(name: string, maxLength = MAX_SEGMENT): string {
-	let segment = filenamify(name, {replacement: '-', maxLength}).replace(/[. ]+$/, '');
-	if (segment === '') {
-		segment = 'untitled';
+	// filenamify's own default cap (100) and cut would drop the hash logic, so sanitise uncapped here.
+	const cleaned = filenamify(name, {replacement: '-', maxLength: Number.MAX_SAFE_INTEGER})
+		.replace(/[. ]+$/, '') || 'untitled';
+
+	let segment = cleaned;
+	if (cleaned.length > maxLength) {
+		segment = `${prefixWithin(cleaned, maxLength - HASH_LENGTH - 1)}-${hashOf(name)}`;
 	}
 
 	if (windowsReserved.test(segment)) {
