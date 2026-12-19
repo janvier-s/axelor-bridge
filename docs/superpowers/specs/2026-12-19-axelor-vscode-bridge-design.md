@@ -1,6 +1,6 @@
 # Axelor ↔ VS Code bridge — design
 
-Date: 2026-12-19 · Status: awaiting approval
+Date: 2026-12-19 · Status: approved 2026-12-19
 
 ## Intent
 
@@ -54,7 +54,7 @@ server**, Chrome, Tampermonkey and VS Code (macOS; Windows/Linux possible).
 
 - No changes to the Axelor server or its modules.
 - No shared/team history (per-person history was explicitly chosen).
-- No marketplace publication (VS Code Marketplace, Chrome Web Store).
+- No Chrome Web Store publication (the browser side is a userscript).
 - No support for non-Axelor sites in the userscript (the VS Code extension stays protocol-compatible
   with official GhostText, which covers other sites).
 - No real-time co-editing; only detection of other people's *saved* changes.
@@ -80,7 +80,8 @@ server**, Chrome, Tampermonkey and VS Code (macOS; Windows/Linux possible).
 ### Components
 
 1. **VS Code extension** (fork of `fregante/GhostText-for-VSCode`, MIT; keep the license and credit).
-   Distributed as a `.vsix`. Runs the local WebSocket server (default port 4001, configurable).
+   New name and publisher ID (not "GhostText"). Published on the **VS Code Marketplace and Open VSX**
+   (for Cursor/VSCodium). Runs the local WebSocket server (default port 4001, configurable).
 2. **Tampermonkey userscript** (`*.user.js`), published on **Greasy Fork**. Runs in the page so it
    can reach `window.monaco` and the Axelor form. Ships with `@match http://localhost:8080/*` only
    (Greasy Fork forbids matching sites the script does not work on); each user adds their Axelor
@@ -167,11 +168,13 @@ server**, Chrome, Tampermonkey and VS Code (macOS; Windows/Linux possible).
   non-minified code (a build step is fine if its output is readable), no externally loaded main
   logic, `@license MIT`, description must state that the companion VS Code extension is required.
   Greasy Fork strips `@updateURL`/`@downloadURL`; Tampermonkey updates from Greasy Fork.
-- VS Code extension: `.vsix` attached to releases of a public GitHub repo (my call; Greasy Fork only
-  hosts userscripts). No server addresses in code; each user sets them in settings.
+- VS Code extension: published on the VS Code Marketplace and Open VSX (decided by the user), so
+  coworkers install and update from inside the editor. Needs a Marketplace publisher (Azure DevOps
+  token) and an Open VSX namespace/token, set up by the user. Source in a public GitHub repo under the
+  user's account. No server addresses in code; each user sets them in settings.
 - Platforms (my call): macOS, Windows and Linux. File names sanitised for Windows (reserved
   characters, length).
-- Short install guide: install `.vsix`, uninstall/disable official GhostText for VS Code, install
+- Short install guide: install the extension from the Marketplace/Open VSX, uninstall/disable official GhostText for VS Code, install
   userscript, allow local network access once, set `allowedOrigins`.
 - On the user's own machine, remove the stop-gap guard script and the Cmd+S keybinding after
   install.
@@ -182,7 +185,7 @@ server**, Chrome, Tampermonkey and VS Code (macOS; Windows/Linux possible).
 - Cmd+S must never break the connection; save-to-Axelor built but disabled until coworkers ask.
 - Remote HTTPS Axelor server.
 - History is per person (per machine) only.
-- Userscript published on Greasy Fork.
+- Userscript published on Greasy Fork; extension on VS Code Marketplace + Open VSX.
 - Conflict detection must prevent overwriting someone else's work.
 
 ## Left to the builder
