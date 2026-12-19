@@ -428,8 +428,17 @@ describe('Session', () => {
 	 * edits the Monaco model. `reloadDelay` stands for that chain, which background-window timer
 	 * throttling stretches to seconds. `okWorks: false` leaves the dialog open.
 	 */
-	function axelorRefreshOnDirtyForm(serverText: () => string, {html = DISCARD_DIALOG_FR, showDelay = 0, reloadDelay = 100, okWorks = true} = {}) {
+	function axelorRefreshOnDirtyForm(serverText: () => string, options: {html?: string; showDelay?: number; reloadDelay?: number; okWorks?: boolean; dirty?: boolean} = {}) {
 		onRefresh(() => {
+			const {html = DISCARD_DIALOG_FR, showDelay = 0, reloadDelay = 100, okWorks = true, dirty = true} = options;
+			if (!dirty) {
+				// A clean form reloads without asking.
+				setTimeout(() => {
+					model.userEdit(serverText());
+				}, reloadDelay);
+				return;
+			}
+
 			setTimeout(() => {
 				const dialog = dialogFrom(html);
 				dialog.querySelector('[data-testid="btn-confirm"]')!.addEventListener('click', () => {
@@ -508,6 +517,112 @@ describe('Session', () => {
 		expect(toastText()).not.toContain('n\'a pas fini de recharger');
 		expect(typed(socket, 'reloaded')).toEqual([]);
 		expect(model.getValue()).toBe(`${LONG_TEXT}<!-- typed in VS Code -->`);
+	});
+
+	// ---- Second user report: the toast, then no warning for the next save (debug 2) --------------
+
+	/** The user's flow up to the first warning: VS Code typing made the form dirty, then another user saved v8. */
+	async function dirtyFormWithRemoteSave() {
+		setup();
+		const socket = await connect();
+		model.userEdit(`${LONG_TEXT}<!-- typed in VS Code -->`);
+		record.version = 8;
+		record.xml = `${LONG_TEXT} <!-- their space -->`;
+		socket.receive({type: 'focus'});
+		await waitFor(() => typed(socket, 'remoteVersion').length === 1);
+		return socket;
+	}
+
+	const sleepMs = async (ms: number) => new Promise((resolve) => {
+		setTimeout(resolve, ms);
+	});
+
+	it('reloadAndApply: another save while the hidden window reloads → VS Code is warned of the newer version', async () => {
+		const socket = await dirtyFormWithRemoteSave();
+		// Axelor's throttled reload lands after the other user saved again (v9): the form shows v9, not v8.
+		const axelor = {reloadDelay: 600, dirty: true};
+		axelorRefreshOnDirtyForm(() => record.xml, axelor);
+		setReloadTimeout(300);
+		setVisibility('hidden');
+		socket.receive({type: 'reloadAndApply', text: `${LONG_TEXT}<!-- typed in VS Code -->`});
+		await sleepMs(200);
+		record.version = 9;
+		record.xml = `${LONG_TEXT}  <!-- their second space -->`;
+		await sleepMs(700);
+		setVisibility('visible');
+		await waitFor(() => typed(socket, 'remoteVersion').length === 2 || toastText() !== '', 4000);
+		expect(toastText()).not.toContain('n\'a pas fini de recharger');
+		expect(typed(socket, 'remoteVersion')[1]).toMatchObject({type: 'remoteVersion', version: 9, serverText: record.xml});
+		expect(typed(socket, 'reloaded')).toEqual([]);
+		// Never overwrite the newer save behind the user's back: the form keeps v9 until they choose again.
+		expect(model.getValue()).toBe(record.xml);
+		expect(socket.messages().some((message) => message.text === record.xml)).toBe(false);
+
+		// Second "Recharger et appliquer" (form clean, v9): applied.
+		Object.assign(axelor, {reloadDelay: 50, dirty: false});
+		socket.receive({type: 'reloadAndApply', text: `${LONG_TEXT}<!-- typed in VS Code -->`});
+		await waitFor(() => typed(socket, 'reloaded').length === 1, 4000);
+		expect(typed(socket, 'reloaded')[0]).toEqual({type: 'reloaded', version: 9, text: `${LONG_TEXT}<!-- typed in VS Code -->`});
+		await sleepMs(100);
+		expect(model.getValue()).toBe(`${LONG_TEXT}<!-- typed in VS Code -->`);
+	});
+
+	it('after a timed-out reload, a later save by someone else still warns VS Code (no stuck state)', async () => {
+		const socket = await dirtyFormWithRemoteSave();
+		// Axelor reloads only after the bridge gave up (heavily throttled window).
+		axelorRefreshOnDirtyForm(() => record.xml, {reloadDelay: 800});
+		setReloadTimeout(200);
+		socket.receive({type: 'reloadAndApply', text: `${LONG_TEXT}<!-- typed in VS Code -->`});
+		await waitFor(() => toastText() !== '', 4000);
+		expect(toastText()).toContain('[raison : délai]');
+		await sleepMs(900);
+		// The late reload is Axelor's text, not an edit to send to VS Code.
+		expect(model.getValue()).toBe(`${LONG_TEXT} <!-- their space -->`);
+		expect(socket.messages().some((message) => message.text === `${LONG_TEXT} <!-- their space -->`)).toBe(false);
+
+		// The other user saves again: the form text equals the server text only because Axelor reloaded it,
+		// so this is a remote version (VS Code warns), not a save made in this form.
+		record.version = 9;
+		record.xml = `${LONG_TEXT} <!-- their space -->`;
+		socket.receive({type: 'focus'});
+		await waitFor(() => typed(socket, 'remoteVersion').length === 2 || typed(socket, 'saveResult').length > 0);
+		expect(typed(socket, 'saveResult')).toEqual([]);
+		expect(typed(socket, 'remoteVersion')[1]).toMatchObject({version: 9});
+
+		record.version = 10;
+		record.xml = `${LONG_TEXT}   <!-- third -->`;
+		socket.receive({type: 'focus'});
+		await waitFor(() => typed(socket, 'remoteVersion').length === 3);
+		expect(typed(socket, 'remoteVersion')[2]).toMatchObject({version: 10});
+	});
+
+	it('reloadAndApply failure toasts carry a reason code', async () => {
+		setup();
+		onRefresh(() => undefined);
+		const socket = await connect();
+		record.version = 7;
+		record.xml = `${LONG_TEXT}<!-- server -->`;
+		setReloadTimeout(200);
+		socket.receive({type: 'reloadAndApply', text: `${LONG_TEXT}<!-- mine -->`});
+		await waitFor(() => toastText() !== '');
+		expect(toastText()).toContain('[raison : délai]');
+	});
+
+	it('reloadAndApply logs its steps with the bridge prefix', async () => {
+		const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+		setup();
+		onRefresh(() => undefined);
+		const socket = await connect();
+		record.version = 7;
+		record.xml = `${LONG_TEXT}<!-- server -->`;
+		setReloadTimeout(200);
+		socket.receive({type: 'reloadAndApply', text: `${LONG_TEXT}<!-- mine -->`});
+		await waitFor(() => toastText() !== '');
+		const lines = info.mock.calls.filter((call) => call[0] === '[Axelor ↔ VS Code]').map((call) => call.slice(1).join(' '));
+		expect(lines.some((line) => line.startsWith('reloadAndApply received'))).toBe(true);
+		expect(lines.some((line) => line.startsWith('refresh clicked'))).toBe(true);
+		expect(lines.some((line) => line.startsWith('give up: délai'))).toBe(true);
+		expect(lines.join('\n')).not.toContain('<!-- mine -->');
 	});
 
 	it('reloadAndApply asks before applying a text that removes more than half of the code', async () => {

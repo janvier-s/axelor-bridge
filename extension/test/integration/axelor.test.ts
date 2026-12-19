@@ -87,6 +87,22 @@ suite('axelor', () => {
 		client.socket.close();
 	});
 
+	test('a failed Reload & apply (no reloaded reply) does not stop the warning for the next remote version', async () => {
+		const {client} = await open('<action>mine</action>');
+		api.ui.showWarningMessage = async (message, ...items) => {
+			calls.push({kind: 'warning', message, items});
+			return 'Recharger et appliquer';
+		};
+
+		client.send({type: 'remoteVersion', version: 2, updatedBy: 'Alice', updatedOn: '2026-12-19T10:15:00Z', serverText: '<action>theirs</action>'});
+		await waitFor('reloadAndApply sent', () => typed(client, 'reloadAndApply').length === 1);
+		// The browser gave up (toast in the page): no `reloaded`. Then Alice saves again.
+		client.send({type: 'remoteVersion', version: 3, updatedBy: 'Alice', updatedOn: '2026-12-19T10:16:00Z', serverText: '<action>theirs 2</action>'});
+		await waitFor('second warning', () => calls.filter((call) => call.kind === 'warning').length === 2);
+		await waitFor('second reloadAndApply', () => typed(client, 'reloadAndApply').length === 2);
+		client.socket.close();
+	});
+
 	test('save disabled sends nothing', async () => {
 		const {client, editor} = await open('<action>off</action>');
 		assert.equal(vscode.workspace.getConfiguration('axelorBridge').get('saveToAxelor'), false);

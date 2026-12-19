@@ -20,6 +20,8 @@ await build({
 	charset: 'utf8',
 	legalComments: 'inline',
 	banner: {js: header},
+	// Printed once at load (`[Axelor ↔ VS Code] build …`): tells which build a user really runs.
+	define: {__BUILD_ID__: JSON.stringify(`${version} ${new Date().toISOString()}`)},
 	outfile: fileURLToPath(new URL('dist/axelor-vscode-bridge.user.js', here)),
 	logLevel: 'info',
 });

@@ -9,6 +9,7 @@ import {
 import {
 	diagnose, LocalNetworkBlockedError, localNetworkDenied, MonacoMissingError, NotBridgeError,
 } from './diagnostics.js';
+import {excerpt, log} from './log.js';
 import {showDiagnostic, toast} from './ui.js';
 
 /**
@@ -96,6 +97,13 @@ export class Session {
 	private reloading = false;
 	/** Latest VS Code text waiting for the form to become editable. */
 	private pendingText: string | undefined;
+	/** The text VS Code holds as far as this page knows: last sent to it or applied from it. */
+	private syncedText: string | undefined;
+	/**
+	 * Server texts of a Reload & apply that gave up: a throttled Axelor may still load them later. That
+	 * edit is Axelor's, not the user's, so it is not sent to VS Code (it would overwrite the VS Code text).
+	 */
+	private staleReloadTexts: string[] = [];
 	private queue: Promise<void> = Promise.resolve();
 	/** How long reloadAndApply waits for Axelor to show the server text (tests shorten it). */
 	protected reloadTimeout = RELOAD_TIMEOUT;
@@ -335,6 +343,10 @@ export class Session {
 		}
 	}
 
+	private editorPresent(): boolean {
+		return Boolean(this.model) && this.element.isConnected;
+	}
+
 	private currentText(): string {
 		return this.model?.getValue() ?? '';
 	}
@@ -370,13 +382,27 @@ export class Session {
 
 	private scheduleSend() {
 		this.sendTimer ??= setTimeout(() => {
-			this.sendTimer = undefined;
-			this.sendText();
+			this.flushSend();
 		}, THROTTLE_MS);
+	}
+
+	/** Sends the edit scheduled by `scheduleSend` now, unless it is a late reload by Axelor. */
+	private flushSend() {
+		clearTimeout(this.sendTimer);
+		this.sendTimer = undefined;
+		const current = this.currentText();
+		if (this.staleReloadTexts.some((text) => sameText(text, current))) {
+			this.staleReloadTexts = [];
+			log('late Axelor reload (after giving up) not sent to VS Code');
+			return;
+		}
+
+		this.sendText();
 	}
 
 	/** Every text message carries the Axelor meta, so VS Code always learns the latest version. */
 	private sendText() {
+		this.syncedText = this.currentText();
 		this.send({
 			title: document.title,
 			url: window.location.href,
@@ -450,6 +476,7 @@ export class Session {
 		const current = this.currentText();
 		if (text === current) {
 			this.pendingText = undefined;
+			this.syncedText = text;
 			return;
 		}
 
@@ -487,6 +514,8 @@ export class Session {
 		}
 
 		this.pendingText = undefined;
+		this.staleReloadTexts = [];
+		this.syncedText = text;
 		this.model?.setValue(text);
 	}
 
@@ -536,31 +565,43 @@ export class Session {
 
 		this.polling = true;
 		try {
+			if (this.sendTimer !== undefined) {
+				// A form edit still in the throttle: VS Code must have it before the comparison below.
+				this.flushSend();
+			}
+
 			const record = await this.readRecord();
-			if (record.version <= this.version || this.saving) {
+			if (record.version <= this.version || this.saving || this.reloading) {
 				return;
 			}
 
 			this.version = record.version;
-			if (sameText(record.text, this.currentText())) {
-				// Saved in this Axelor form (or with identical text): report it like a save from VS Code, so
-				// VS Code learns the version and snapshots the saved text.
+			const current = this.currentText();
+			// Saved in this Axelor form (or with identical text): report it like a save from VS Code, so VS Code
+			// learns the version and snapshots the saved text. Only if VS Code has that text too: after a late
+			// Axelor reload the form equals the server without VS Code knowing it, and that is someone else's save.
+			if (sameText(record.text, current) && sameText(current, this.syncedText ?? current)) {
 				this.send({type: 'saveResult', ok: true, version: record.version, serverText: record.text});
 				return;
 			}
 
-			this.send({
-				type: 'remoteVersion',
-				version: record.version,
-				updatedBy: record.updatedBy,
-				updatedOn: record.updatedOn,
-				serverText: record.text,
-			});
+			this.sendRemoteVersion(record);
 		} catch (error) {
 			console.warn('Axelor ↔ VS Code: could not check the record version', error);
 		} finally {
 			this.polling = false;
 		}
+	}
+
+	private sendRemoteVersion(record: RecordData) {
+		log('remote version', `v${record.version}`);
+		this.send({
+			type: 'remoteVersion',
+			version: record.version,
+			updatedBy: record.updatedBy,
+			updatedOn: record.updatedOn,
+			serverText: record.text,
+		});
 	}
 
 	/** Clicks Axelor's save and reports the outcome: new version, conflict, or failure. */
@@ -637,10 +678,17 @@ export class Session {
 	}
 
 	private async reloadAndApplyNow(text: string): Promise<void> {
+		this.staleReloadTexts = [];
+		log('reloadAndApply received', `visibility=${document.visibilityState}`, `form=vscode? ${sameText(this.currentText(), this.syncedText ?? '')}`,
+			`edit=${this.info ? !editorInfo(this.element)?.readonly : 'no editor'}`, `known=v${this.version}`);
 		const server = await this.readRecord();
+		const before = this.currentText();
+		log('server', `v${server.version}`, `form=server? ${sameText(before, server.text)}`);
 		const dialogsBefore = new Set(openDialogs());
-		if (!(await clickToolbarAsync('refresh'))) {
-			showDiagnostic('Action Actualiser d\'Axelor introuvable ; rechargez la fiche manuellement.');
+		const clicked = await clickToolbarAsync('refresh');
+		log('refresh clicked', clicked ? 'ok' : 'not found');
+		if (!clicked) {
+			showDiagnostic('Action Actualiser d\'Axelor introuvable ; rechargez la fiche manuellement. [raison : actualiser introuvable]');
 			return;
 		}
 
@@ -648,17 +696,58 @@ export class Session {
 		// (once: Axelor closes it ~0.4 s later). Any other dialog is left to the user.
 		// The wait only counts visible time: "Recharger et appliquer" is clicked in VS Code, usually with
 		// the Axelor window hidden behind it, where Chrome throttles Axelor's timers (and ours).
+		// Throttled, Axelor may load the record after someone saved it again: `latest` (re-read about once a
+		// second once the form text moved) recognises that newer version instead of waiting for `server`.
 		let unexpected: HTMLElement | undefined;
 		let leftOpen: HTMLElement | undefined;
+		let latest = server;
+		let fetching = false;
+		let fetchedAt = 0;
+		const refreshLatest = () => {
+			if (fetching || Date.now() - fetchedAt < 1000) {
+				return;
+			}
+
+			fetching = true;
+			fetchedAt = Date.now();
+			void this.readRecord().then((record) => {
+				if (record.version > latest.version) {
+					latest = record;
+				}
+			}).catch(() => undefined).finally(() => {
+				fetching = false;
+			});
+		};
+
 		const confirmed = new WeakSet<HTMLElement>();
-		const ready = async () => waitForVisible<true | 'dialog'>((restart) => {
+		const seen = new WeakSet<HTMLElement>();
+		let visibleMs = 0;
+		let lastCheck = Date.now();
+		let loggedSecond = -1;
+		let loggedAt = 0;
+		const ready = async () => waitForVisible<true | 'newer' | 'dialog'>((restart) => {
+			const now = Date.now();
+			if (document.visibilityState !== 'hidden') {
+				visibleMs += now - lastCheck;
+			}
+
+			lastCheck = now;
 			const dialogs = openDialogs().filter((dialog) => !dialogsBefore.has(dialog));
+			for (const dialog of dialogs) {
+				if (!seen.has(dialog)) {
+					seen.add(dialog);
+					const discard = isDiscardChangesDialog(dialog);
+					log('dialog', dialog.dataset.testid ?? '?', `"${excerpt(dialogText(dialog))}"`, `matched=${discard}`, `confirm=${discard && Boolean(dialog.querySelector(DIALOG_CONFIRM))}`);
+				}
+			}
+
 			const question = dialogs.find((dialog) => isDiscardChangesDialog(dialog) && dialog.querySelector(DIALOG_CONFIRM));
 			leftOpen = question;
 			if (question) {
 				if (!confirmed.has(question)) {
 					confirmed.add(question);
 					question.querySelector<HTMLElement>(DIALOG_CONFIRM)!.click();
+					log('dialog confirmed (Ok)');
 					// Axelor only starts reloading now.
 					restart();
 				}
@@ -672,8 +761,29 @@ export class Session {
 			}
 
 			this.reattachIfNeeded();
+			const current = this.currentText();
 			// Monaco keeps the model's line endings when Axelor reloads, so compare without them.
-			return sameText(this.currentText(), server.text) ? true : undefined;
+			if (sameText(current, server.text)) {
+				return true;
+			}
+
+			if (latest !== server && sameText(current, latest.text)) {
+				return 'newer';
+			}
+
+			if (!sameText(current, before)) {
+				refreshLatest();
+			}
+
+			const second = Math.floor(visibleMs / 1000);
+			if (second !== loggedSecond || now - loggedAt >= 1000) {
+				loggedSecond = second;
+				loggedAt = now;
+				log('wait', `visible=${second}s`, `hidden=${document.visibilityState === 'hidden'}`, `editor=${this.editorPresent()}`,
+					`equal=${current === server.text}`, `normalised=${sameText(current, server.text)}`, `changed=${!sameText(current, before)}`, `latest=v${latest.version}`);
+			}
+
+			return undefined;
 		}, this.reloadTimeout);
 		let outcome = await ready();
 		if (outcome === true) {
@@ -683,24 +793,57 @@ export class Session {
 		}
 
 		if (this.stopped) {
+			log('give up: session stopped');
 			return;
 		}
 
-		if (outcome === 'dialog') {
-			showDiagnostic(`Axelor a demandé « ${unexpected?.textContent?.trim().slice(0, 120) ?? ''} » pendant le rechargement ; répondez, puis utilisez à nouveau Recharger et appliquer. Le texte de VS Code n\'a pas été appliqué à « ${this.field} ».`);
-			return;
+		if (outcome === undefined && !leftOpen?.isConnected) {
+			// Last chance: the form may hold a version saved after `server` that the loop did not fetch yet.
+			const record = await this.readRecord().catch(() => undefined);
+			if (record && record.version > latest.version) {
+				latest = record;
+			}
+
+			if (latest !== server && sameText(this.currentText(), latest.text)) {
+				outcome = 'newer';
+			}
 		}
 
-		if (outcome !== true && leftOpen?.isConnected) {
-			showDiagnostic(`Axelor n\'a pas rechargé la fiche : la question « ${dialogText(leftOpen)} » est restée ouverte. Répondez-y dans Axelor, puis utilisez à nouveau Recharger et appliquer. Le texte de VS Code n\'a pas été appliqué à « ${this.field} ».`);
+		if (outcome === 'newer') {
+			// Axelor shows a version saved after "Recharger et appliquer" was clicked: never overwrite it
+			// unseen. VS Code warns about it (diff, Recharger et appliquer) like any other remote save.
+			log('give up: version plus récente', `v${latest.version}`);
+			this.version = Math.max(this.version, latest.version);
+			this.sendRemoteVersion(latest);
+			showDiagnostic(`${latest.updatedBy || 'Quelqu\'un'} a enregistré une nouvelle version (v${latest.version}) pendant le rechargement : le texte de VS Code n\'a pas été appliqué à « ${this.field} ». Comparez dans VS Code, puis utilisez à nouveau Recharger et appliquer. [raison : version plus récente]`);
 			return;
 		}
 
 		if (outcome !== true) {
-			showDiagnostic(`Axelor n\'a pas fini de recharger la fiche : le texte de VS Code n\'a pas été appliqué à « ${this.field} ». Rechargez la fiche, puis utilisez à nouveau Recharger et appliquer.`);
+			this.staleReloadTexts = latest === server ? [server.text] : [server.text, latest.text];
+		}
+
+		if (outcome === 'dialog') {
+			log('give up: dialogue inattendu');
+			showDiagnostic(`Axelor a demandé « ${unexpected?.textContent?.trim().slice(0, 120) ?? ''} » pendant le rechargement ; répondez, puis utilisez à nouveau Recharger et appliquer. Le texte de VS Code n\'a pas été appliqué à « ${this.field} ». [raison : dialogue inattendu]`);
 			return;
 		}
 
+		if (outcome !== true && leftOpen?.isConnected) {
+			log('give up: dialogue non confirmé');
+			showDiagnostic(`Axelor n\'a pas rechargé la fiche : la question « ${dialogText(leftOpen)} » est restée ouverte. Répondez-y dans Axelor, puis utilisez à nouveau Recharger et appliquer. Le texte de VS Code n\'a pas été appliqué à « ${this.field} ». [raison : dialogue non confirmé]`);
+			return;
+		}
+
+		if (outcome !== true) {
+			const current = this.currentText();
+			const reason = this.editorPresent() ? (sameText(current, before) ? 'délai' : 'texte différent') : 'éditeur absent';
+			log(`give up: ${reason}`, `visible=${Math.round(visibleMs / 1000)}s`, `changed=${!sameText(current, before)}`, `latest=v${latest.version}`);
+			showDiagnostic(`Axelor n\'a pas fini de recharger la fiche : le texte de VS Code n\'a pas été appliqué à « ${this.field} ». Rechargez la fiche, puis utilisez à nouveau Recharger et appliquer. [raison : ${reason}]`);
+			return;
+		}
+
+		log('reloaded', `v${server.version}`);
 		this.version = Math.max(this.version, server.version);
 		let declined = false;
 		const decision = checkChange(this.currentText(), text);
@@ -709,11 +852,15 @@ export class Session {
 		} else if (decision === 'confirm' && !window.confirm(`VS Code a envoyé une version de « ${this.field} » qui supprime plus de la moitié du code. L\'appliquer ?`)) {
 			declined = true;
 		} else if (await this.ensureEditable()) {
+			this.syncedText = text;
 			this.model?.setValue(text);
+			log('VS Code text applied');
 		} else {
 			showDiagnostic(`Le formulaire est en lecture seule : le texte de VS Code n\'a pas été appliqué à « ${this.field} » après le rechargement.`);
 		}
 
+		// VS Code takes this text as its browser baseline.
+		this.syncedText = this.currentText();
 		this.send({type: 'reloaded', version: this.version, text: this.currentText()});
 		if (declined) {
 			this.send({type: 'confirmDeclined'});
