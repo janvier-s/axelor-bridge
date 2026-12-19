@@ -1,0 +1,606 @@
+import {
+	parseMessage, type AxelorMeta, type BrowserMessage, type Selection, type TextMessage, type VsCodeMessage,
+} from '../../shared/protocol.js';
+import {checkChange} from '../../shared/rules.js';
+import {
+	clickToolbar, clickToolbarAsync, DIALOG_CANCEL, DIALOG_CONFIRM, type EditorInfo, editorInfo, fetchRecord,
+	findEditors, isConflictDialog, openDialogs, parseHash, type RecordData, resolveModel, TOOLBAR_ITEM, waitFor,
+} from './axelor.js';
+import {showDiagnostic, toast} from './ui.js';
+
+/**
+ * Where a session failed. Task 8 maps (stage, error) to a precise diagnostic in `report()`:
+ * `monaco` (no editor API/model), `record` (Axelor REST), `ping` (HTTP to VS Code),
+ * `socket` (WebSocket refused/closed before VS Code's first reply).
+ */
+export type Stage = 'monaco' | 'record' | 'ping' | 'socket';
+
+export type SessionState = 'connecting' | 'connected' | 'closed';
+
+/** The parts of Monaco the bridge uses (Axelor exposes `window.monaco`). */
+type MonacoModel = {
+	getValue(): string;
+	setValue(value: string): void;
+	onDidChangeContent(listener: (event: {isFlush: boolean}) => void): {dispose(): void};
+	getOffsetAt?(position: unknown): number;
+};
+type MonacoEditor = {
+	getModel(): MonacoModel | null;
+	getSelections?(): Array<{getStartPosition(): unknown; getEndPosition(): unknown}> | null;
+};
+type Monaco = {
+	editor: {getModel(uri: unknown): MonacoModel | null; getEditors?(): MonacoEditor[]};
+	Uri?: {parse(value: string): unknown};
+};
+
+/** Answer of the extension's HTTP endpoint (GhostText protocol). */
+export type PingResponse = {ProtocolVersion?: number; WebSocketPort?: number; Axelor?: boolean};
+
+/** A WebSocket that closed before VS Code answered; Task 8 reads `code` (4003 = origin rejected). */
+export class SocketClosedError extends Error {
+	constructor(public code: number, public reason: string) {
+		super(`VS Code closed the connection (code ${code}${reason ? `: ${reason}` : ''})`);
+	}
+}
+
+const THROTTLE_MS = 50;
+const EDIT_MODE_TIMEOUT = 3000;
+const SAVE_TIMEOUT = 15_000;
+const SAVE_POLL_MS = 100;
+/** After a save click with nothing to save, Axelor sends nothing; stop waiting once the server text matches. */
+const SAVE_NOOP_AFTER = 1500;
+const RELOAD_TIMEOUT = 5000;
+const RELOAD_SETTLE_MS = 400;
+
+const sleep = async (ms: number) => new Promise((resolve) => {
+	setTimeout(resolve, ms);
+});
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+function monacoApi(): Monaco | undefined {
+	return (window as unknown as {monaco?: Monaco}).monaco;
+}
+
+/** One WebSocket to VS Code for one code field of one record. */
+export class Session {
+	state: SessionState = 'connecting';
+	/** Notified on every state change (main.ts refreshes the buttons). */
+	onStateChange?: (state: SessionState) => void;
+	/** Stage reached by `start()`; the failing stage when it reports a diagnostic. */
+	stage: Stage = 'monaco';
+	readonly field: string;
+
+	private info: EditorInfo | undefined;
+	private model: MonacoModel | undefined;
+	private subscription: {dispose(): void} | undefined;
+	private socket: WebSocket | undefined;
+	private observer: MutationObserver | undefined;
+	private pollTimer: ReturnType<typeof setInterval> | undefined;
+	private sendTimer: ReturnType<typeof setTimeout> | undefined;
+	private recordId = 0;
+	private modelName = '';
+	private recordName = '';
+	private version = 0;
+	private pollSeconds = 30;
+	private gotReply = false;
+	private stopped = false;
+	private saving = false;
+	private polling = false;
+	/** Latest VS Code text waiting for the form to become editable. */
+	private pendingText: string | undefined;
+	private queue: Promise<void> = Promise.resolve();
+
+	constructor(private element: HTMLElement, private readonly port: number) {
+		this.info = editorInfo(element);
+		this.field = this.info?.field ?? '';
+	}
+
+	/** Connects to VS Code. Failures are reported in the page (never thrown) and end the session. */
+	async start(): Promise<void> {
+		try {
+			this.stage = 'monaco';
+			const target = parseHash(window.location.hash);
+			if (!this.info || !target) {
+				throw new Error('Open the record in its form view to edit this field in VS Code.');
+			}
+
+			this.attach(this.element);
+			if (!this.model) {
+				throw new Error('No code editor API found on this page.');
+			}
+
+			this.stage = 'record';
+			this.recordId = target.id;
+			this.modelName = await resolveModel(target.action);
+			const record = await fetchRecord(this.modelName, this.recordId, this.field);
+			this.version = record.version;
+			this.recordName = record.name;
+
+			this.stage = 'ping';
+			const ping = await this.ping();
+
+			this.stage = 'socket';
+			await this.connect(ping.WebSocketPort ?? this.port);
+			if (this.stopped) {
+				return;
+			}
+
+			this.observe();
+			this.restartPolling();
+			this.setState('connected');
+		} catch (error) {
+			if (!this.stopped) {
+				this.report(this.stage, error);
+				this.stop();
+			}
+		}
+	}
+
+	stop(): void {
+		if (this.stopped) {
+			return;
+		}
+
+		this.stopped = true;
+		this.observer?.disconnect();
+		this.subscription?.dispose();
+		this.subscription = undefined;
+		clearInterval(this.pollTimer);
+		clearTimeout(this.sendTimer);
+		const {socket} = this;
+		this.socket = undefined;
+		if (socket && socket.readyState !== WebSocket.CLOSED) {
+			socket.close();
+		}
+
+		this.setState('closed');
+	}
+
+	// ---- Connection -------------------------------------------------------------------------
+
+	private async ping(): Promise<PingResponse> {
+		const response = await fetch(`http://localhost:${this.port}/`);
+		if (!response.ok) {
+			throw new Error(`HTTP ${response.status} from port ${this.port}`);
+		}
+
+		return (await response.json()) as PingResponse;
+	}
+
+	/** Opens the socket and sends the first text message; resolves once it is sent. */
+	private async connect(port: number): Promise<void> {
+		return new Promise((resolve, reject) => {
+			const socket = new WebSocket(`ws://localhost:${port}`);
+			this.socket = socket;
+			let opened = false;
+			socket.onopen = () => {
+				opened = true;
+				this.sendText();
+				resolve();
+			};
+
+			socket.onmessage = (event: MessageEvent | {data: string}) => {
+				this.gotReply = true;
+				this.handle(String(event.data));
+			};
+
+			socket.onerror = () => {
+				if (!opened) {
+					reject(new Error(`Could not open a WebSocket to localhost:${port}`));
+				}
+			};
+
+			socket.onclose = (event: CloseEvent | {code: number; reason: string}) => {
+				if (this.socket !== socket || this.stopped) {
+					return;
+				}
+
+				const error = new SocketClosedError(event.code, event.reason);
+				if (!opened) {
+					reject(error);
+					return;
+				}
+
+				if (this.gotReply) {
+					toast('Disconnected from VS Code.');
+				} else {
+					this.report('socket', error);
+				}
+
+				this.socket = undefined;
+				this.stop();
+			};
+		});
+	}
+
+	/** Single place where failures become page diagnostics (Task 8 refines the wording per error). */
+	protected report(stage: Stage, error: unknown): void {
+		showDiagnostic(`${errorText(error)} [${stage}]`);
+	}
+
+	private setState(state: SessionState) {
+		this.state = state;
+		this.onStateChange?.(state);
+	}
+
+	private send(message: TextMessage | BrowserMessage) {
+		if (this.socket?.readyState === WebSocket.OPEN) {
+			this.socket.send(JSON.stringify(message));
+		}
+	}
+
+	// ---- Editor attachment ------------------------------------------------------------------
+
+	private modelFor(uri: string): MonacoModel | undefined {
+		const monaco = monacoApi();
+		if (!monaco) {
+			return undefined;
+		}
+
+		return monaco.editor.getModel(monaco.Uri ? monaco.Uri.parse(uri) : uri) ?? undefined;
+	}
+
+	/** Listens to the editor's model; used at start and after Axelor re-renders the field. */
+	private attach(element: HTMLElement): boolean {
+		const info = editorInfo(element);
+		const model = info && this.modelFor(info.uri);
+		if (!info || !model) {
+			return false;
+		}
+
+		this.subscription?.dispose();
+		this.element = element;
+		this.info = info;
+		this.model = model;
+		this.subscription = model.onDidChangeContent((event) => {
+			// Flushes are `setValue` calls: our own updates or Axelor reloading the record.
+			if (!event.isFlush) {
+				this.scheduleSend();
+			}
+		});
+		return true;
+	}
+
+	/** Re-attaches silently when Axelor replaces the editor or its model; stops if the record changed. */
+	private observe() {
+		this.observer = new MutationObserver(() => {
+			this.reattachIfNeeded();
+		});
+		this.observer.observe(document.body, {childList: true, subtree: true, attributes: true, attributeFilter: ['data-uri']});
+	}
+
+	private reattachIfNeeded() {
+		if (this.stopped) {
+			return;
+		}
+
+		if (this.element.isConnected && this.element.dataset.uri === this.info?.uri) {
+			return;
+		}
+
+		const target = parseHash(window.location.hash);
+		if (target?.id !== this.recordId) {
+			// Another record or view replaced the form: this session is over.
+			toast(`Stopped editing ${this.recordName} in VS Code (the form changed).`);
+			this.stop();
+			return;
+		}
+
+		const replacement = findEditors(document).find((element) => editorInfo(element)?.field === this.field);
+		if (replacement && this.attach(replacement) && this.pendingText !== undefined) {
+			void this.applyIncoming(this.pendingText);
+		}
+	}
+
+	private currentText(): string {
+		return this.model?.getValue() ?? '';
+	}
+
+	private selections(): Selection[] {
+		try {
+			const editor = monacoApi()?.editor.getEditors?.().find((candidate) => candidate.getModel() === this.model);
+			const model = this.model;
+			if (!editor?.getSelections || !model?.getOffsetAt) {
+				return [];
+			}
+
+			return (editor.getSelections() ?? []).map((selection) => ({
+				start: model.getOffsetAt!(selection.getStartPosition()),
+				end: model.getOffsetAt!(selection.getEndPosition()),
+			}));
+		} catch {
+			return [];
+		}
+	}
+
+	private meta(): AxelorMeta {
+		return {
+			origin: window.location.origin,
+			model: this.modelName,
+			id: this.recordId,
+			field: this.field,
+			version: this.version,
+			language: this.info?.language ?? 'plaintext',
+			recordName: this.recordName,
+		};
+	}
+
+	private scheduleSend() {
+		this.sendTimer ??= setTimeout(() => {
+			this.sendTimer = undefined;
+			this.sendText();
+		}, THROTTLE_MS);
+	}
+
+	/** Every text message carries the Axelor meta, so VS Code always learns the latest version. */
+	private sendText() {
+		this.send({
+			title: document.title,
+			url: window.location.href,
+			syntax: this.info?.language ?? 'plaintext',
+			text: this.currentText(),
+			selections: this.selections(),
+			axelor: this.meta(),
+		});
+	}
+
+	// ---- Messages from VS Code --------------------------------------------------------------
+
+	private handle(raw: string) {
+		const message = parseMessage(raw);
+		if (!message) {
+			return;
+		}
+
+		if (!('type' in message)) {
+			void this.applyIncoming(message.text);
+			return;
+		}
+
+		this.handleTyped(message as VsCodeMessage);
+	}
+
+	private handleTyped(message: VsCodeMessage) {
+		switch (message.type) {
+			case 'config': {
+				this.pollSeconds = message.pollSeconds;
+				if (this.state === 'connected') {
+					this.restartPolling();
+				}
+
+				break;
+			}
+
+			case 'focus': {
+				void this.poll();
+				break;
+			}
+
+			case 'save': {
+				this.enqueue(async () => this.save());
+				break;
+			}
+
+			case 'reloadAndApply': {
+				const {text} = message;
+				this.enqueue(async () => this.reloadAndApply(text));
+				break;
+			}
+
+			default: {
+				break;
+			}
+		}
+	}
+
+	private enqueue(task: () => Promise<void>) {
+		this.queue = this.queue.then(task).catch((error: unknown) => {
+			console.error('Axelor ↔ VS Code:', error);
+		});
+	}
+
+	/** Applies VS Code text: never empties the editor, asks before large removals, needs edit mode. */
+	private async applyIncoming(text: string): Promise<void> {
+		const current = this.currentText();
+		if (text === current) {
+			this.pendingText = undefined;
+			return;
+		}
+
+		const decision = checkChange(current, text);
+		if (decision === 'block') {
+			console.warn(`Axelor ↔ VS Code: ignored empty text from VS Code for field "${this.field}".`);
+			return;
+		}
+
+		if (decision === 'confirm' && !window.confirm(`VS Code sent a version of "${this.field}" that removes more than half of the code. Apply it?`)) {
+			this.send({type: 'confirmDeclined'});
+			return;
+		}
+
+		if (this.info?.readonly || editorInfo(this.element)?.readonly) {
+			const waiting = this.pendingText !== undefined;
+			this.pendingText = text;
+			if (waiting) {
+				// An earlier message is already switching the form to edit mode; it applies the latest text.
+				return;
+			}
+
+			if (!(await this.ensureEditable())) {
+				showDiagnostic(`The form is read-only, so the text from VS Code was not applied to "${this.field}". Click Edit in Axelor; the next change from VS Code will be applied.`);
+				this.pendingText = undefined;
+				return;
+			}
+
+			text = this.pendingText;
+		}
+
+		this.pendingText = undefined;
+		this.model?.setValue(text);
+	}
+
+	/** Switches the form to edit mode if needed; true once the field's editor is editable. */
+	private async ensureEditable(): Promise<boolean> {
+		if (!editorInfo(this.element)?.readonly) {
+			return true;
+		}
+
+		if (!clickToolbar('edit')) {
+			return false;
+		}
+
+		const editable = await waitFor(() => {
+			this.reattachIfNeeded();
+			const info = editorInfo(this.element);
+			return info && !info.readonly ? info : undefined;
+		}, EDIT_MODE_TIMEOUT);
+		if (editable) {
+			this.info = editable;
+		}
+
+		return Boolean(editable) && !this.stopped;
+	}
+
+	// ---- Record version, save and reload ----------------------------------------------------
+
+	private restartPolling() {
+		clearInterval(this.pollTimer);
+		this.pollTimer = undefined;
+		if (this.pollSeconds > 0) {
+			this.pollTimer = setInterval(() => {
+				void this.poll();
+			}, this.pollSeconds * 1000);
+		}
+	}
+
+	private async readRecord(): Promise<RecordData> {
+		return fetchRecord(this.modelName, this.recordId, this.field);
+	}
+
+	/** Tells VS Code when someone else saved a newer version of the record. */
+	private async poll(): Promise<void> {
+		if (this.polling || this.saving || this.stopped || !this.modelName) {
+			return;
+		}
+
+		this.polling = true;
+		try {
+			const record = await this.readRecord();
+			if (record.version <= this.version || this.saving) {
+				return;
+			}
+
+			this.version = record.version;
+			if (record.text === this.currentText()) {
+				// Saved from this page (or with identical text): nothing to warn about.
+				return;
+			}
+
+			this.send({
+				type: 'remoteVersion',
+				version: record.version,
+				updatedBy: record.updatedBy,
+				updatedOn: record.updatedOn,
+				serverText: record.text,
+			});
+		} catch (error) {
+			console.warn('Axelor ↔ VS Code: could not check the record version', error);
+		} finally {
+			this.polling = false;
+		}
+	}
+
+	/** Clicks Axelor's save and reports the outcome: new version, conflict, or failure. */
+	private async save(): Promise<void> {
+		if (!document.querySelector(TOOLBAR_ITEM('save'))) {
+			const readonly = Boolean(editorInfo(this.element)?.readonly);
+			this.send({
+				type: 'saveResult',
+				ok: false,
+				error: readonly ? 'readonly' : 'other',
+				message: readonly ? 'the form is in read-only mode' : 'Axelor\'s Save button was not found',
+			});
+			return;
+		}
+
+		this.saving = true;
+		try {
+			const before = this.version;
+			const dialogsBefore = new Set(openDialogs());
+			const started = Date.now();
+			clickToolbar('save');
+			while (Date.now() - started < SAVE_TIMEOUT && !this.stopped) {
+				// eslint-disable-next-line no-await-in-loop
+				await sleep(SAVE_POLL_MS);
+				const dialogs = openDialogs().filter((dialog) => !dialogsBefore.has(dialog));
+				const conflict = dialogs.find((dialog) => isConflictDialog(dialog));
+				if (conflict) {
+					// Keep the browser text; VS Code shows the diff and offers "Reload & apply".
+					conflict.querySelector<HTMLElement>(DIALOG_CANCEL)?.click();
+					// eslint-disable-next-line no-await-in-loop
+					const server = await this.readRecord();
+					this.send({type: 'saveResult', ok: false, error: 'conflict', serverText: server.text, message: 'someone else saved this record'});
+					return;
+				}
+
+				if (dialogs.length > 0) {
+					this.send({type: 'saveResult', ok: false, error: 'other', message: dialogs[0].textContent?.trim() ?? 'Axelor showed an error'});
+					return;
+				}
+
+				// eslint-disable-next-line no-await-in-loop
+				const record = await this.readRecord();
+				const unchanged = record.text === this.currentText();
+				if (record.version > before || (unchanged && Date.now() - started > SAVE_NOOP_AFTER)) {
+					this.version = Math.max(this.version, record.version);
+					this.send({type: 'saveResult', ok: true, version: this.version, serverText: record.text});
+					return;
+				}
+			}
+
+			this.send({type: 'saveResult', ok: false, error: 'other', message: 'Axelor did not confirm the save in time'});
+		} finally {
+			this.saving = false;
+		}
+	}
+
+	/** Reloads the record in Axelor (discarding browser edits), then applies `text` from VS Code. */
+	private async reloadAndApply(text: string): Promise<void> {
+		const server = await this.readRecord();
+		if (!(await clickToolbarAsync('refresh'))) {
+			showDiagnostic('Could not find Axelor\'s Refresh action; reload the record manually.');
+			return;
+		}
+
+		// A dirty form asks "changes will be lost?" first; VS Code holds the text, so confirm.
+		const ready = async () => waitFor(() => {
+			const question = openDialogs().find((dialog) => !isConflictDialog(dialog) && dialog.querySelector(DIALOG_CONFIRM));
+			if (question) {
+				question.querySelector<HTMLElement>(DIALOG_CONFIRM)!.click();
+				return undefined;
+			}
+
+			this.reattachIfNeeded();
+			return this.currentText() === server.text ? true : undefined;
+		}, RELOAD_TIMEOUT);
+		await ready();
+		// Let a late re-render land before writing on top of it.
+		await sleep(RELOAD_SETTLE_MS);
+		await ready();
+		if (this.stopped) {
+			return;
+		}
+
+		this.version = Math.max(this.version, server.version);
+		if (checkChange(this.currentText(), text) === 'block') {
+			console.warn('Axelor ↔ VS Code: ignored empty text from VS Code after reload.');
+		} else if (await this.ensureEditable()) {
+			this.model?.setValue(text);
+		} else {
+			showDiagnostic(`The form is read-only, so the text from VS Code was not applied to "${this.field}" after the reload.`);
+		}
+
+		this.send({type: 'reloaded', version: this.version, text: this.currentText()});
+	}
+}

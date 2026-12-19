@@ -3,7 +3,11 @@
   "private": true,
   "version": "0.0.0",
   "scripts": {
-    "test": "vitest run --passWithNoTests",
-    "lint": "echo no sources yet"
+    "build": "node build.mjs",
+    "test": "vitest run",
+    "lint": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.1"
   }
 }
