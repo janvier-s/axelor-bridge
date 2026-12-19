@@ -1,0 +1,317 @@
+import * as vscode from 'vscode';
+import {type WebSocket} from 'ws';
+import type {ConfigMessage, RemoteVersionMessage, SaveResultMessage, TypedMessage} from '../../shared/protocol.js';
+import {checkChange} from '../../shared/rules.js';
+import type {History, HistoryEntry, SnapshotTrigger} from './history.js';
+import {documents, sendToBrowser, type Field} from './state.js';
+import {registerCommand, type Subscriptions} from './vscode.js';
+
+/**
+ * Every UI call that waits for a human goes through `ui`. The extension returns this object from
+ * `activate()` in test mode, so integration tests replace these functions with stubs.
+ */
+export type Ui = {
+	showWarningMessage(message: string, ...items: string[]): Thenable<string | undefined>;
+	showModalWarning(message: string, ...items: string[]): Thenable<string | undefined>;
+	showErrorMessage(message: string): Thenable<unknown>;
+	showQuickPick<T extends vscode.QuickPickItem>(items: T[], options: vscode.QuickPickOptions): Thenable<T | undefined>;
+	setStatusBarMessage(text: string): void;
+};
+
+export type TestApi = {ui: Ui};
+
+export const ui: Ui = {
+	showWarningMessage: (message, ...items) => vscode.window.showWarningMessage(message, ...items),
+	showModalWarning: (message, ...items) => vscode.window.showWarningMessage(message, {modal: true}, ...items),
+	showErrorMessage: (message) => vscode.window.showErrorMessage(message),
+	showQuickPick: (items, options) => vscode.window.showQuickPick(items, options),
+	setStatusBarMessage(text) {
+		vscode.window.setStatusBarMessage(text, 5000);
+	},
+};
+
+const showDiffButton = 'Show diff';
+const reloadButton = 'Reload & apply';
+const saveAnywayButton = 'Save';
+export const snapshotScheme = 'axelor-bridge-snapshot';
+
+type Deps = {
+	history: History;
+	/** Sends the document text to the browser if it changed since the last sync (never an emptied text). */
+	syncLocalText(field: Field): void;
+};
+
+let deps: Deps;
+
+/** In-memory texts (server versions) shown on the left of a diff, keyed by the `text` query. */
+const texts = new Map<string, string>();
+let nextTextId = 0;
+
+function snapshotUri(relPath: string, query: string): vscode.Uri {
+	return vscode.Uri.from({scheme: snapshotScheme, path: `/${relPath}`, query});
+}
+
+function textUri(relPath: string, text: string): vscode.Uri {
+	const id = String(nextTextId++);
+	texts.set(id, text);
+	return snapshotUri(relPath, new URLSearchParams({text: id}).toString());
+}
+
+const snapshotProvider: vscode.TextDocumentContentProvider = {
+	async provideTextDocumentContent(uri) {
+		const query = new URLSearchParams(uri.query);
+		const textId = query.get('text');
+		if (textId !== null) {
+			return texts.get(textId) ?? '';
+		}
+
+		const oid = query.get('oid');
+		return oid ? deps.history.read(uri.path.slice(1), oid) : '';
+	},
+};
+
+async function snapshot(field: Field, text: string, trigger: SnapshotTrigger, version = field.meta?.version) {
+	try {
+		await deps.history.snapshot(field.relPath, text, {trigger, version, origin: field.meta?.origin});
+	} catch (error) {
+		console.error('Axelor Bridge: snapshot failed', error);
+	}
+}
+
+const fileName = (field: Field) => field.relPath.split('/').pop() ?? field.relPath;
+
+async function showDiff(field: Field, left: vscode.Uri, title: string) {
+	await vscode.commands.executeCommand('vscode.diff', left, field.document.uri, title, {preview: false});
+}
+
+async function showServerDiff(field: Field, serverText: string) {
+	await showDiff(field, textUri(field.relPath, serverText), `${fileName(field)} (Axelor) ↔ VS Code`);
+}
+
+function formatTime(iso: string): string {
+	const date = new Date(iso);
+	return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+}
+
+/** Asks the browser to reload the record and re-apply `text`; never sends a text that would empty the editor. */
+function reloadAndApply(field: Field, text: string) {
+	if (checkChange(field.lastBrowserText, text) === 'block') {
+		void ui.showErrorMessage('Axelor Bridge: the text is empty; nothing was sent to Axelor.');
+		return;
+	}
+
+	sendToBrowser(field.relPath, {type: 'reloadAndApply', text});
+}
+
+async function offerReload(field: Field, message: string, ...extra: string[]) {
+	const choice = await ui.showWarningMessage(message, ...extra, reloadButton);
+	if (choice === reloadButton) {
+		reloadAndApply(field, field.document.getText());
+	}
+
+	return choice;
+}
+
+async function onRemoteVersion(field: Field, message: RemoteVersionMessage) {
+	const known = field.meta?.version ?? 0;
+	if (message.version <= known) {
+		return;
+	}
+
+	if (field.meta) {
+		field.meta.version = message.version;
+	}
+
+	await snapshot(field, message.serverText, 'remote-save', message.version);
+	// Not awaited: a pending notification must never hold up the next message from the browser.
+	void offerReload(field, `${message.updatedBy} saved this record at ${formatTime(message.updatedOn)}`, showDiffButton)
+		.then(async (choice) => {
+			if (choice === showDiffButton) {
+				await showServerDiff(field, message.serverText);
+			}
+		});
+}
+
+async function onSaveResult(field: Field, message: SaveResultMessage) {
+	if (message.ok) {
+		if (message.version !== undefined && field.meta) {
+			field.meta.version = message.version;
+		}
+
+		await snapshot(field, message.serverText ?? field.document.getText(), 'axelor-save', message.version);
+		ui.setStatusBarMessage(`$(check) Saved to Axelor${message.version === undefined ? '' : ` (v${message.version})`}`);
+		return;
+	}
+
+	if (message.error === 'conflict') {
+		if (message.serverText !== undefined) {
+			await showServerDiff(field, message.serverText);
+		}
+
+		void offerReload(field, 'Axelor Bridge: someone else saved this record. Merge your changes, then reload and apply.');
+		return;
+	}
+
+	const reason = message.message ?? (message.error === 'readonly' ? 'the record is read-only' : 'unknown error');
+	void ui.showErrorMessage(`Axelor Bridge: save to Axelor failed: ${reason}`);
+}
+
+/** Handles a typed message from the browser for `field`. */
+export async function handleTypedMessage(field: Field, message: TypedMessage) {
+	switch (message.type) {
+		case 'remoteVersion': {
+			await onRemoteVersion(field, message);
+			break;
+		}
+
+		case 'saveResult': {
+			await onSaveResult(field, message);
+			break;
+		}
+
+		case 'reloaded': {
+			if (field.meta) {
+				field.meta.version = message.version;
+			}
+
+			break;
+		}
+
+		default: {
+			// `confirmDeclined` needs no action; VS Code -> browser types are ignored if echoed.
+			break;
+		}
+	}
+}
+
+export function configMessage(): ConfigMessage {
+	const config = vscode.workspace.getConfiguration('axelorBridge');
+	return {
+		type: 'config',
+		saveToAxelor: config.get<boolean>('saveToAxelor', false),
+		pollSeconds: config.get<number>('pollSeconds', 30),
+	};
+}
+
+export function sendConfig(socket: WebSocket) {
+	if (socket.readyState === socket.OPEN) {
+		socket.send(JSON.stringify(configMessage()));
+	}
+}
+
+function broadcastConfig() {
+	const message = configMessage();
+	for (const field of documents.values()) {
+		sendToBrowser(field.relPath, message);
+	}
+}
+
+/** File save: with `saveToAxelor` on, also asks the browser to save the record. Off: sends nothing. */
+async function onDidSave(document: vscode.TextDocument) {
+	const field = documents.get(document.uri.toString());
+	if (!field || !configMessage().saveToAxelor) {
+		return;
+	}
+
+	const text = document.getText();
+	const decision = checkChange(field.lastBrowserText, text);
+	if (decision === 'block') {
+		void ui.showErrorMessage('Axelor Bridge: the text is empty; it was not saved to Axelor.');
+		return;
+	}
+
+	if (decision === 'confirm') {
+		const choice = await ui.showModalWarning('This removes more than half of the code. Save to Axelor anyway?', saveAnywayButton);
+		if (choice !== saveAnywayButton) {
+			return;
+		}
+	}
+
+	deps.syncLocalText(field);
+	sendToBrowser(field.relPath, {type: 'save'});
+}
+
+function onActiveEditor(editor: vscode.TextEditor | undefined) {
+	const field = editor && documents.get(editor.document.uri.toString());
+	if (field) {
+		sendToBrowser(field.relPath, {type: 'focus'});
+	}
+}
+
+function activeField(): Field | undefined {
+	const uri = vscode.window.activeTextEditor?.document.uri.toString();
+	const field = uri ? documents.get(uri) : undefined;
+	if (!field) {
+		void ui.showErrorMessage('Axelor Bridge: the active editor is not connected to Axelor.');
+	}
+
+	return field;
+}
+
+type EntryItem = vscode.QuickPickItem & {entry: HistoryEntry};
+
+async function pickSnapshot(field: Field, placeHolder: string): Promise<HistoryEntry | undefined> {
+	const entries = await deps.history.list(field.relPath);
+	if (entries.length === 0) {
+		void ui.showErrorMessage('Axelor Bridge: no history for this record yet.');
+		return undefined;
+	}
+
+	const items: EntryItem[] = entries.map((entry) => ({
+		label: entry.message,
+		description: entry.date.toLocaleString(),
+		entry,
+	}));
+	return (await ui.showQuickPick(items, {placeHolder}))?.entry;
+}
+
+async function onShowHistory() {
+	const field = activeField();
+	const entry = field && await pickSnapshot(field, 'Pick a snapshot to compare with the current text');
+	if (field && entry) {
+		const left = snapshotUri(field.relPath, new URLSearchParams({oid: entry.oid}).toString());
+		await showDiff(field, left, `${fileName(field)} (${entry.date.toLocaleString()}) ↔ current`);
+	}
+}
+
+async function onRestoreSnapshot() {
+	const field = activeField();
+	const entry = field && await pickSnapshot(field, 'Pick a snapshot to send to the Axelor editor');
+	if (!field || !entry) {
+		return;
+	}
+
+	const text = await deps.history.read(field.relPath, entry.oid);
+	if (checkChange(field.lastBrowserText, text) === 'block') {
+		void ui.showErrorMessage('Axelor Bridge: this snapshot is empty; nothing was sent to Axelor.');
+		return;
+	}
+
+	// Keep the current text too, so restoring never loses local work.
+	await snapshot(field, field.document.getText(), 'before-destructive');
+	await snapshot(field, text, 'restore');
+	sendToBrowser(field.relPath, {type: 'reloadAndApply', text});
+}
+
+function onReloadAndApply() {
+	const field = activeField();
+	if (field) {
+		reloadAndApply(field, field.document.getText());
+	}
+}
+
+export function activate(subscriptions: Subscriptions, dependencies: Deps) {
+	deps = dependencies;
+	const setup = [null, subscriptions] as const;
+	subscriptions.push(vscode.workspace.registerTextDocumentContentProvider(snapshotScheme, snapshotProvider));
+	vscode.workspace.onDidSaveTextDocument(onDidSave, ...setup);
+	vscode.window.onDidChangeActiveTextEditor(onActiveEditor, ...setup);
+	vscode.workspace.onDidChangeConfiguration((event) => {
+		if (event.affectsConfiguration('axelorBridge.saveToAxelor') || event.affectsConfiguration('axelorBridge.pollSeconds')) {
+			broadcastConfig();
+		}
+	}, ...setup);
+	registerCommand('axelorBridge.showHistory', onShowHistory, subscriptions);
+	registerCommand('axelorBridge.restoreSnapshot', onRestoreSnapshot, subscriptions);
+	registerCommand('axelorBridge.reloadAndApply', onReloadAndApply, subscriptions);
+}

@@ -7,6 +7,7 @@ import * as vscode from 'vscode';
 import {type WebSocket} from 'ws';
 import {parseMessage, type Selection, type TextMessage} from '../../shared/protocol.js';
 import {checkChange} from '../../shared/rules.js';
+import * as axelor from './axelor.js';
 import * as codelens from './codelens.js';
 import {History} from './history.js';
 import {ghostTextRelPath, recordRelPath} from './naming.js';
@@ -180,12 +181,17 @@ function openConnection(socket: WebSocket) {
 
 	const handle = async (raw: string) => {
 		const message = parseMessage(raw);
-		if (!message || 'type' in message) {
-			// Typed Axelor messages are handled by Task 6; invalid payloads are ignored.
+		if (!message || socket.readyState !== socket.OPEN) {
+			// Invalid payloads are ignored.
 			return;
 		}
 
-		if (socket.readyState !== socket.OPEN) {
+		if ('type' in message) {
+			// Typed Axelor messages only make sense once the record's file is open.
+			if (field) {
+				await axelor.handleTypedMessage(field, message);
+			}
+
 			return;
 		}
 
@@ -203,7 +209,11 @@ function openConnection(socket: WebSocket) {
 			field = opened;
 		}
 
-		field.sockets.add(socket);
+		if (!field.sockets.has(socket)) {
+			field.sockets.add(socket);
+			axelor.sendConfig(socket);
+		}
+
 		if (message.axelor) {
 			field.meta = message.axelor;
 		}
@@ -306,6 +316,12 @@ function registerListeners(subscriptions: Subscriptions) {
 	const setup = [null, subscriptions] as const;
 
 	codelens.activate(subscriptions);
+	axelor.activate(subscriptions, {
+		history,
+		syncLocalText(field) {
+			sendLocalText(field, editorOf(field.document));
+		},
+	});
 	// Watch for changes to the HTTP port option
 	// This event is already debounced
 	vscode.workspace.onDidChangeConfiguration(onConfigurationChange, ...setup);
@@ -324,7 +340,7 @@ function registerListeners(subscriptions: Subscriptions) {
 	);
 }
 
-export async function activate(_context: vscode.ExtensionContext) {
+export async function activate(_context: vscode.ExtensionContext): Promise<axelor.TestApi | undefined> {
 	// Set global
 	context = _context;
 	const {subscriptions} = context;
@@ -342,10 +358,11 @@ export async function activate(_context: vscode.ExtensionContext) {
 	try {
 		await startServer(subscriptions, openConnection);
 	} catch (error: unknown) {
-		if (error instanceof Eaddrinuse) {
-			return;
+		if (!(error instanceof Eaddrinuse)) {
+			throw error;
 		}
-
-		throw error;
 	}
+
+	// Integration tests stub the UI (modals, QuickPicks) through this object.
+	return context.extensionMode === vscode.ExtensionMode.Test ? {ui: axelor.ui} : undefined;
 }

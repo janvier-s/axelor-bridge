@@ -1,0 +1,176 @@
+import * as assert from 'node:assert/strict';
+import {join} from 'node:path';
+import process from 'node:process';
+import * as vscode from 'vscode';
+import type {TestApi, Ui} from '../../source/axelor.js';
+import {History} from '../../source/history.js';
+import {recordRelPath} from '../../source/naming.js';
+import {connect, editorFor, meta, sleep, textMessage, typed, waitFor} from './helpers.js';
+
+/**
+ * UI that would block or need a human (warnings, modals, QuickPicks) goes through the `ui` object the
+ * extension returns from `activate()` in test mode; each test swaps in stubs and records the calls.
+ */
+suite('axelor', () => {
+	let api: TestApi;
+	let original: Ui;
+	let calls: Array<{kind: string; message: string; items: string[]}>;
+	let storage = '';
+
+	suiteSetup(async () => {
+		const extension = vscode.extensions.all.find((ext) => (ext.packageJSON as {name?: string}).name === 'axelor-bridge');
+		assert.ok(extension, 'extension under test is loaded');
+		api = await extension.activate() as TestApi;
+		assert.ok(api?.ui, 'extension exposes its UI hooks in test mode');
+		original = {...api.ui};
+		const userData = process.env.AXELOR_BRIDGE_TEST_USER_DATA;
+		assert.ok(userData, 'user data dir is known');
+		storage = join(userData, 'User', 'globalStorage', extension.id.toLowerCase());
+	});
+
+	setup(() => {
+		calls = [];
+		api.ui.showWarningMessage = async (message, ...items) => {
+			calls.push({kind: 'warning', message, items});
+			return undefined;
+		};
+
+		api.ui.showModalWarning = async (message, ...items) => {
+			calls.push({kind: 'modal', message, items});
+			return undefined;
+		};
+
+		api.ui.showErrorMessage = async (message) => {
+			calls.push({kind: 'error', message, items: []});
+			return undefined;
+		};
+	});
+
+	teardown(async () => {
+		Object.assign(api.ui, original);
+		await vscode.workspace.getConfiguration('axelorBridge').update('saveToAxelor', undefined, vscode.ConfigurationTarget.Global);
+		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+	});
+
+	async function open(text: string) {
+		const client = await connect();
+		const axelor = meta();
+		client.send(textMessage(text, axelor));
+		const editor = await waitFor('editor', () => editorFor(axelor));
+		await waitFor('text', () => editor.document.getText() === text);
+		await vscode.window.showTextDocument(editor.document);
+		return {client, axelor, editor};
+	}
+
+	async function setSaveToAxelor(value: boolean) {
+		await vscode.workspace.getConfiguration('axelorBridge').update('saveToAxelor', value, vscode.ConfigurationTarget.Global);
+	}
+
+	test('remote version shows warning and snapshots', async () => {
+		const {client, axelor} = await open('<action>mine</action>');
+		const updatedOn = '2026-12-19T10:15:00Z';
+		client.send({type: 'remoteVersion', version: 2, updatedBy: 'Alice', updatedOn, serverText: '<action>theirs</action>'});
+
+		const warning = await waitFor('warning', () => calls.find((call) => call.kind === 'warning'));
+		assert.equal(warning.message, `Alice saved this record at ${new Date(updatedOn).toLocaleString()}`);
+		assert.deepEqual(warning.items, ['Show diff', 'Reload & apply']);
+
+		const history = new History(join(storage, 'history'));
+		const relPath = recordRelPath(axelor);
+		const entries = await history.list(relPath);
+		assert.ok(entries[0]?.message.startsWith('remote-save'), 'remote-save snapshot');
+		assert.ok(entries[0].message.includes('v2'));
+		assert.equal(await history.read(relPath, entries[0].oid), '<action>theirs</action>');
+		client.socket.close();
+	});
+
+	test('save disabled sends nothing', async () => {
+		const {client, editor} = await open('<action>off</action>');
+		assert.equal(vscode.workspace.getConfiguration('axelorBridge').get('saveToAxelor'), false);
+		await editor.edit((builder) => {
+			builder.insert(editor.document.positionAt(0), '<!-- x -->');
+		});
+		await waitFor('edit sent', () => client.received.some((message) => message.text === '<!-- x --><action>off</action>'));
+		await sleep(300);
+		const before = client.received.length;
+
+		await vscode.commands.executeCommand('workbench.action.files.save');
+		await sleep(1000);
+		assert.equal(client.received.length, before, 'Cmd+S sends nothing when saveToAxelor is off');
+		assert.deepEqual(typed(client, 'save'), []);
+		client.socket.close();
+	});
+
+	test('save enabled sends save', async () => {
+		const {client, editor} = await open('<action>on</action>');
+		await setSaveToAxelor(true);
+		await waitFor('config pushed', () => typed(client, 'config').some((message) => message.saveToAxelor === true));
+		await editor.edit((builder) => {
+			builder.insert(editor.document.positionAt(0), '<!-- y -->');
+		});
+		await vscode.commands.executeCommand('workbench.action.files.save');
+		await waitFor('save sent', () => typed(client, 'save').length === 1);
+
+		// The edited text reaches the browser before the save request.
+		const textIndex = client.received.findIndex((message) => message.text === '<!-- y --><action>on</action>');
+		const saveIndex = client.received.findIndex((message) => message.type === 'save');
+		assert.ok(textIndex !== -1 && textIndex < saveIndex, 'text sent before save');
+		client.socket.close();
+	});
+
+	test('empty save blocked', async () => {
+		const {client, editor} = await open('<action>keep</action>');
+		await setSaveToAxelor(true);
+		await editor.edit((builder) => {
+			builder.delete(new vscode.Range(editor.document.positionAt(0), editor.document.positionAt(editor.document.getText().length)));
+		});
+		await vscode.commands.executeCommand('workbench.action.files.save');
+		await waitFor('error shown', () => calls.some((call) => call.kind === 'error'));
+		await sleep(500);
+		assert.deepEqual(typed(client, 'save'), []);
+		assert.deepEqual(client.received.filter((message) => message.text === ''), []);
+		client.socket.close();
+	});
+
+	test('large removal save needs the modal', async () => {
+		const long = `<action>${'z'.repeat(100)}</action>`;
+		const {client, editor} = await open(long);
+		await setSaveToAxelor(true);
+		await editor.edit((builder) => {
+			builder.replace(new vscode.Range(editor.document.positionAt(0), editor.document.positionAt(long.length)), '<a/>');
+		});
+		await vscode.commands.executeCommand('workbench.action.files.save');
+		const modal = await waitFor('modal', () => calls.find((call) => call.kind === 'modal'));
+		assert.equal(modal.message, 'This removes more than half of the code. Save to Axelor anyway?');
+		await sleep(500);
+		assert.deepEqual(typed(client, 'save'), [], 'declined modal sends no save');
+		client.socket.close();
+	});
+
+	test('conflict result opens diff', async () => {
+		const {client, editor} = await open('<action>mine</action>');
+		client.send({type: 'saveResult', ok: false, error: 'conflict', serverText: '<action>server</action>'});
+		const diff = await waitFor('diff editor', () => vscode.window.tabGroups.all
+			.flatMap((group) => group.tabs)
+			.map((tab) => tab.input)
+			.find((input): input is vscode.TabInputTextDiff => input instanceof vscode.TabInputTextDiff));
+		assert.equal(diff.modified.toString(), editor.document.uri.toString());
+		const left = await vscode.workspace.openTextDocument(diff.original);
+		assert.equal(left.getText(), '<action>server</action>');
+		const warning = await waitFor('reload offer', () => calls.find((call) => call.kind === 'warning'));
+		assert.ok(warning.items.includes('Reload & apply'));
+		client.socket.close();
+	});
+
+	test('restore sends reloadAndApply with snapshot text', async () => {
+		const {client, editor} = await open('<action>snapshot</action>');
+		await editor.edit((builder) => {
+			builder.insert(editor.document.positionAt(0), '<!-- later -->');
+		});
+		api.ui.showQuickPick = async (items) => items.find((item) => item.label.startsWith('open'));
+		await vscode.commands.executeCommand('axelorBridge.restoreSnapshot');
+		const message = await waitFor('reloadAndApply', () => typed(client, 'reloadAndApply')[0]);
+		assert.equal(message.text, '<action>snapshot</action>');
+		client.socket.close();
+	});
+});
