@@ -21,20 +21,38 @@ const author = {name: 'axelor-bridge', email: 'axelor-bridge@localhost'};
 /** Per-file git history in `dir`. No VS Code dependency. */
 export class History {
 	private ready: Promise<void> | undefined;
+	private queue: Promise<unknown> = Promise.resolve();
 
 	constructor(private readonly dir: string) {}
 
 	private init(): Promise<void> {
 		this.ready ??= (async () => {
 			await fs.promises.mkdir(this.dir, {recursive: true});
-			if (!fs.existsSync(join(this.dir, '.git'))) {
+			const hasGit = await fs.promises.stat(join(this.dir, '.git')).then(
+				() => true,
+				() => false,
+			);
+			if (!hasGit) {
 				await git.init({fs, dir: this.dir, defaultBranch: 'main'});
 			}
 		})();
+		this.ready.catch(() => {
+			this.ready = undefined;
+		});
 		return this.ready;
 	}
 
-	async snapshot(relPath: string, text: string, meta: SnapshotMeta): Promise<string | undefined> {
+	private enqueue<T>(run: () => Promise<T>): Promise<T> {
+		const result = this.queue.then(run, run);
+		this.queue = result.catch(() => undefined);
+		return result;
+	}
+
+	snapshot(relPath: string, text: string, meta: SnapshotMeta): Promise<string | undefined> {
+		return this.enqueue(() => this.doSnapshot(relPath, text, meta));
+	}
+
+	private async doSnapshot(relPath: string, text: string, meta: SnapshotMeta): Promise<string | undefined> {
 		await this.init();
 		const latest = (await this.list(relPath))[0];
 		if (latest && (await this.read(relPath, latest.oid)) === text) {
@@ -44,7 +62,9 @@ export class History {
 		await fs.promises.mkdir(dirname(abs), {recursive: true});
 		await fs.promises.writeFile(abs, text, 'utf8');
 		await git.add({fs, dir: this.dir, filepath: relPath});
-		const message = `${meta.trigger} ${meta.origin ?? ''} ${relPath} v${meta.version ?? ''}`;
+		const message = [meta.trigger, meta.origin, relPath, meta.version === undefined ? undefined : `v${meta.version}`]
+			.filter((x) => x !== undefined && x !== '')
+			.join(' ');
 		return git.commit({fs, dir: this.dir, message, author, committer: author});
 	}
 

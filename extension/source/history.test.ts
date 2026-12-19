@@ -50,4 +50,28 @@ describe('History', () => {
 		await h.snapshot(p, 'newer', meta);
 		expect(await h.read(p, oid!)).toBe(text);
 	});
+
+	test('concurrent snapshots of different files all land', async () => {
+		const h = new History(dir);
+		const paths = [1, 2, 3, 4].map((i) => `host/m/${i}-n.xml.xml`);
+		await Promise.all(paths.map((f, i) => h.snapshot(f, `text ${i}`, meta)));
+		for (const [i, f] of paths.entries()) {
+			const l = await h.list(f);
+			expect(l).toHaveLength(1);
+			expect(await h.read(f, l[0].oid)).toBe(`text ${i}`);
+		}
+	});
+
+	test('concurrent identical snapshots of one file yield one entry', async () => {
+		const h = new History(dir);
+		const r = await Promise.all([h.snapshot(p, 'same', meta), h.snapshot(p, 'same', meta)]);
+		expect(r.filter((x) => x !== undefined)).toHaveLength(1);
+		expect(await h.list(p)).toHaveLength(1);
+	});
+
+	test('message omits missing origin/version', async () => {
+		const h = new History(dir);
+		await h.snapshot(p, 'a', {trigger: 'restore'});
+		expect((await h.list(p))[0].message).toBe(`restore ${p}`);
+	});
 });
