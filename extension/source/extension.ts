@@ -6,12 +6,12 @@ import process from 'node:process';
 import * as vscode from 'vscode';
 import {type WebSocket} from 'ws';
 import {parseMessage, type Selection, type TextMessage} from '../../shared/protocol.js';
-import {checkChange} from '../../shared/rules.js';
+import {checkChange, eolOf} from '../../shared/rules.js';
 import * as axelor from './axelor.js';
 import * as codelens from './codelens.js';
 import {History} from './history.js';
 import {ghostTextRelPath, recordRelPath} from './naming.js';
-import {documents, sendToBrowser, type Field} from './state.js';
+import {browserText, documents, sendToBrowser, type Field} from './state.js';
 import {Eaddrinuse, startServer, stopServer} from './server.js';
 import {registerCommand, type Subscriptions} from './vscode.js';
 
@@ -92,6 +92,7 @@ async function openField(relPath: string, message: TextMessage): Promise<Field> 
 		meta: message.axelor,
 		lastBrowserText: message.text,
 		lastSyncedText: message.text,
+		browserEol: eolOf(message.text),
 		applying: 0,
 	};
 	documents.set(field.uri, field);
@@ -127,16 +128,20 @@ function editorOf(document: vscode.TextDocument): vscode.TextEditor | undefined 
 async function applyBrowserText(field: Field, text: string, selections: Selection[]): Promise<boolean> {
 	const {document} = field;
 	const current = document.getText();
-	const decision = current === text ? 'apply' : checkChange(current, text);
+	// VS Code converts line endings to the document's EOL: compare in the browser's line endings.
+	const eol = eolOf(text);
+	const same = browserText({...field, browserEol: eol}, current) === text;
+	const decision = same ? 'apply' : checkChange(current, text);
 	if (decision === 'block') {
 		await snapshot(field, current, 'before-destructive');
 		console.warn(`Axelor Bridge: ignored empty text from the browser for ${field.relPath}`);
 		return false;
 	}
 
+	field.browserEol = eol;
 	field.lastBrowserText = text;
 	field.lastSyncedText = text;
-	if (current === text) {
+	if (same) {
 		return true;
 	}
 
@@ -160,6 +165,8 @@ async function applyBrowserText(field: Field, text: string, selections: Selectio
 		field.applying--;
 	}
 
+	// What VS Code made of the text (converted line endings) counts as synced, so it is not sent back.
+	field.lastSyncedText = browserText(field);
 	return true;
 }
 
@@ -252,7 +259,7 @@ function sendLocalText(field: Field, editor: vscode.TextEditor | undefined) {
 		return;
 	}
 
-	const text = field.document.getText();
+	const text = browserText(field);
 	if (text === field.lastSyncedText || checkChange(field.lastBrowserText, text) === 'block') {
 		return;
 	}

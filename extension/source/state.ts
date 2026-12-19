@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import {type WebSocket} from 'ws';
 import type {AxelorMeta, Message} from '../../shared/protocol.js';
+import {type Eol, withEol} from '../../shared/rules.js';
 
 type Uri = string;
 
@@ -16,9 +17,16 @@ export type Field = {
 	lastBrowserText: string;
 	/** Text both sides last agreed on (received from or sent to the browser); never resent, so no echoes. */
 	lastSyncedText: string;
+	/** Line ending of the browser's text; VS Code may hold the document with the other one. */
+	browserEol: Eol;
 	/** > 0 while a browser edit is being applied, so the resulting change events are not echoed. */
 	applying: number;
 };
+
+/** The document text with the browser's line endings: what is compared with and sent to the browser. */
+export function browserText(field: Field, text = field.document.getText()): string {
+	return withEol(text, field.browserEol);
+}
 
 class State extends Map<Uri, Field> {
 	private readonly remove = new vscode.EventEmitter<Uri>();

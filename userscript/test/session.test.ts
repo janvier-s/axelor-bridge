@@ -276,6 +276,31 @@ describe('Session', () => {
 		expect(typed(socket, 'reloaded')[0]).toEqual({type: 'reloaded', version: 7, text: `${LONG_TEXT}<!-- mine -->`});
 	});
 
+	it('reloadAndApply does not wait out the timeout when Monaco converts the line endings', async () => {
+		// Seen on AOS 9.1.15: a CRLF model stays CRLF when Axelor reloads an LF server text into it.
+		setup();
+		record.version = 7;
+		record.xml = `${LONG_TEXT}\n<!-- server -->\n`;
+		document.body.addEventListener('click', (event) => {
+			const item = (event.target as HTMLElement).closest('[data-testid^="item:"]');
+			if (item?.getAttribute('data-testid') === 'item:more') {
+				const refresh = document.createElement('button');
+				refresh.setAttribute('role', 'menuitem');
+				refresh.dataset.testid = 'item:refresh';
+				refresh.addEventListener('click', () => {
+					model.userEdit(record.xml.replaceAll('\n', '\r\n'));
+				});
+				document.body.append(refresh);
+			}
+		});
+		const socket = await connect();
+		const started = Date.now();
+		socket.receive({type: 'reloadAndApply', text: `${LONG_TEXT}\r\n<!-- mine -->\r\n`});
+		await waitFor(() => typed(socket, 'reloaded').length === 1, 4000);
+		expect(Date.now() - started).toBeLessThan(2000);
+		expect(model.getValue()).toBe(`${LONG_TEXT}\r\n<!-- mine -->\r\n`);
+	});
+
 	it('reloadAndApply never sends the reloaded server text to VS Code (AOS refresh is not a flush)', async () => {
 		// Seen on AOS 9.1.15: Refresh updates the Monaco model with an edit (isFlush false), not setValue.
 		setup();

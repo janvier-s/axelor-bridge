@@ -21,3 +21,21 @@ export function checkChange(previous: string, next: string): ChangeDecision {
 
 	return 'apply';
 }
+
+export type Eol = '\n' | '\r\n';
+
+/** Line ending of a text: CRLF as soon as it contains one, else LF. */
+export function eolOf(text: string): Eol {
+	return text.includes('\r\n') ? '\r\n' : '\n';
+}
+
+/** `text` with every line ending (CRLF or LF) converted to `eol`. */
+export function withEol(text: string, eol: Eol): string {
+	const lf = text.replaceAll('\r\n', '\n');
+	return eol === '\n' ? lf : lf.replaceAll('\n', '\r\n');
+}
+
+/** Equal apart from line endings (Monaco and VS Code may convert them). */
+export function sameText(a: string, b: string): boolean {
+	return a === b || withEol(a, '\n') === withEol(b, '\n');
+}

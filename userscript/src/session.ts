@@ -1,7 +1,7 @@
 import {
 	parseMessage, type AxelorMeta, type BrowserMessage, type Selection, type TextMessage, type VsCodeMessage,
 } from '../../shared/protocol.js';
-import {checkChange} from '../../shared/rules.js';
+import {checkChange, sameText} from '../../shared/rules.js';
 import {
 	clickToolbar, clickToolbarAsync, DIALOG_CANCEL, DIALOG_CONFIRM, type EditorInfo, editorInfo, fetchRecord,
 	findEditors, isConflictDialog, openDialogs, parseHash, type RecordData, resolveModel, TOOLBAR_ITEM, waitFor,
@@ -633,7 +633,8 @@ export class Session {
 			}
 
 			this.reattachIfNeeded();
-			return this.currentText() === server.text ? true : undefined;
+			// Monaco keeps the model's line endings when Axelor reloads, so compare without them.
+			return sameText(this.currentText(), server.text) ? true : undefined;
 		}, RELOAD_TIMEOUT);
 		await ready();
 		// Let a late re-render land before writing on top of it.

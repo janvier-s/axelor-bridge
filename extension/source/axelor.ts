@@ -1,9 +1,9 @@
 import * as vscode from 'vscode';
 import {type WebSocket} from 'ws';
 import type {ConfigMessage, ReloadedMessage, RemoteVersionMessage, SaveResultMessage, TypedMessage} from '../../shared/protocol.js';
-import {checkChange} from '../../shared/rules.js';
+import {checkChange, eolOf} from '../../shared/rules.js';
 import type {History, HistoryEntry, SnapshotTrigger} from './history.js';
-import {documents, sendToBrowser, type Field} from './state.js';
+import {browserText, documents, sendToBrowser, type Field} from './state.js';
 import {registerCommand, type Subscriptions} from './vscode.js';
 
 /**
@@ -106,7 +106,7 @@ function reloadAndApply(field: Field, text: string) {
 async function offerReload(field: Field, message: string, ...extra: string[]) {
 	const choice = await ui.showWarningMessage(message, ...extra, reloadButton);
 	if (choice === reloadButton) {
-		reloadAndApply(field, field.document.getText());
+		reloadAndApply(field, browserText(field));
 	}
 
 	return choice;
@@ -161,6 +161,7 @@ export function noteVersion(field: Field, version: number | undefined) {
 function onReloaded(field: Field, message: ReloadedMessage) {
 	noteVersion(field, message.version);
 	if (checkChange(field.lastBrowserText, message.text) !== 'block') {
+		field.browserEol = eolOf(message.text);
 		field.lastBrowserText = message.text;
 		field.lastSyncedText = message.text;
 	}
@@ -245,7 +246,7 @@ async function onDidSave(document: vscode.TextDocument) {
 		return;
 	}
 
-	const text = document.getText();
+	const text = browserText(field);
 	const decision = checkChange(field.lastBrowserText, text);
 	if (decision === 'block') {
 		void ui.showErrorMessage('Axelor Bridge: the text is empty; it was not saved to Axelor.');
@@ -313,7 +314,7 @@ async function onRestoreSnapshot() {
 		return;
 	}
 
-	const text = await deps.history.read(field.relPath, entry.oid);
+	const text = browserText(field, await deps.history.read(field.relPath, entry.oid));
 	if (checkChange(field.lastBrowserText, text) === 'block') {
 		void ui.showErrorMessage('Axelor Bridge: this snapshot is empty; nothing was sent to Axelor.');
 		return;
@@ -328,7 +329,7 @@ async function onRestoreSnapshot() {
 function onReloadAndApply() {
 	const field = activeField();
 	if (field) {
-		reloadAndApply(field, field.document.getText());
+		reloadAndApply(field, browserText(field));
 	}
 }
 

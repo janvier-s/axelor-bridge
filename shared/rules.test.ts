@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {checkChange} from './rules';
+import {checkChange, eolOf, sameText, withEol} from './rules';
 
 describe('checkChange', () => {
 	it('blocks clearing a non-empty document', () => {
@@ -24,5 +24,23 @@ describe('checkChange', () => {
 
 	it('always applies growth', () => {
 		expect(checkChange('a', 'a'.repeat(1000))).toBe('apply');
+	});
+});
+
+describe('line endings', () => {
+	it('detects CRLF and LF', () => {
+		expect(eolOf('a\r\nb')).toBe('\r\n');
+		expect(eolOf('a\nb')).toBe('\n');
+		expect(eolOf('ab')).toBe('\n');
+	});
+
+	it('converts both ways, also mixed text', () => {
+		expect(withEol('a\nb\r\nc', '\r\n')).toBe('a\r\nb\r\nc');
+		expect(withEol('a\r\nb\nc', '\n')).toBe('a\nb\nc');
+	});
+
+	it('compares texts ignoring line endings only', () => {
+		expect(sameText('a\r\nb', 'a\nb')).toBe(true);
+		expect(sameText('a\r\nb', 'a\nb\n')).toBe(false);
 	});
 });
