@@ -274,4 +274,32 @@ describe('Session', () => {
 		expect(model.getValue()).toBe(`${LONG_TEXT}<!-- mine -->`);
 		expect(typed(socket, 'reloaded')[0]).toEqual({type: 'reloaded', version: 7, text: `${LONG_TEXT}<!-- mine -->`});
 	});
+
+	it('reloadAndApply never sends the reloaded server text to VS Code (AOS refresh is not a flush)', async () => {
+		// Seen on AOS 9.1.15: Refresh updates the Monaco model with an edit (isFlush false), not setValue.
+		setup();
+		record.version = 7;
+		record.xml = `${LONG_TEXT}<!-- server -->`;
+		document.body.addEventListener('click', (event) => {
+			const item = (event.target as HTMLElement).closest('[data-testid^="item:"]');
+			if (item?.getAttribute('data-testid') === 'item:more') {
+				const refresh = document.createElement('button');
+				refresh.setAttribute('role', 'menuitem');
+				refresh.dataset.testid = 'item:refresh';
+				refresh.addEventListener('click', () => {
+					model.userEdit(record.xml);
+				});
+				document.body.append(refresh);
+			}
+		});
+		const socket = await connect();
+		socket.receive({type: 'reloadAndApply', text: `${LONG_TEXT}<!-- mine -->`});
+		await waitFor(() => typed(socket, 'reloaded').length === 1);
+		await new Promise((resolve) => {
+			setTimeout(resolve, 80);
+		});
+		const texts = socket.messages().filter((message) => !message.type).map((message) => message.text);
+		expect(texts).not.toContain(`${LONG_TEXT}<!-- server -->`);
+		expect(model.getValue()).toBe(`${LONG_TEXT}<!-- mine -->`);
+	});
 });

@@ -90,6 +90,8 @@ export class Session {
 	private stopped = false;
 	private saving = false;
 	private polling = false;
+	/** True while reloadAndApply refreshes the form (its edits are Axelor's, not the user's). */
+	private reloading = false;
 	/** Latest VS Code text waiting for the form to become editable. */
 	private pendingText: string | undefined;
 	private queue: Promise<void> = Promise.resolve();
@@ -284,8 +286,9 @@ export class Session {
 		this.info = info;
 		this.model = model;
 		this.subscription = model.onDidChangeContent((event) => {
-			// Flushes are `setValue` calls: our own updates or Axelor reloading the record.
-			if (!event.isFlush) {
+			// Flushes are `setValue` calls: our own updates or Axelor reloading the record. AOS 9.1.15's
+			// Refresh is an edit, not a flush: during reloadAndApply the server text must not reach VS Code.
+			if (!event.isFlush && !this.reloading) {
 				this.scheduleSend();
 			}
 		});
@@ -510,7 +513,7 @@ export class Session {
 
 	/** Tells VS Code when someone else saved a newer version of the record. */
 	private async poll(): Promise<void> {
-		if (this.polling || this.saving || this.stopped || !this.modelName) {
+		if (this.polling || this.saving || this.reloading || this.stopped || !this.modelName) {
 			return;
 		}
 
@@ -606,6 +609,15 @@ export class Session {
 
 	/** Reloads the record in Axelor (discarding browser edits), then applies `text` from VS Code. */
 	private async reloadAndApply(text: string): Promise<void> {
+		this.reloading = true;
+		try {
+			await this.reloadAndApplyNow(text);
+		} finally {
+			this.reloading = false;
+		}
+	}
+
+	private async reloadAndApplyNow(text: string): Promise<void> {
 		const server = await this.readRecord();
 		if (!(await clickToolbarAsync('refresh'))) {
 			showDiagnostic('Could not find Axelor\'s Refresh action; reload the record manually.');
