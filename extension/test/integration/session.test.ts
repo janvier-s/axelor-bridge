@@ -38,7 +38,7 @@ type Client = {
 };
 
 async function connect(origin = allowedOrigin): Promise<Client> {
-	const socket = new WebSocket(`ws://localhost:${port}`, {origin});
+	const socket = new WebSocket(`ws://127.0.0.1:${port}`, {origin});
 	const received: Array<Record<string, unknown>> = [];
 	socket.on('message', (raw) => {
 		received.push(JSON.parse(String(raw)) as Record<string, unknown>);
@@ -267,7 +267,7 @@ suite('session', () => {
 	});
 
 	test('ping identifies the Axelor bridge and keeps GhostText fields', async () => {
-		const response = await fetch(`http://localhost:${port}/`);
+		const response = await fetch(`http://127.0.0.1:${port}/`);
 		const body = await response.json() as Record<string, unknown>;
 		assert.equal(body.Axelor, true);
 		assert.equal(body.ProtocolVersion, 1);
@@ -275,12 +275,18 @@ suite('session', () => {
 	});
 
 	test('ping is readable by the page (CORS), so the userscript can fetch it cross-origin', async () => {
-		const response = await fetch(`http://localhost:${port}/`, {headers: {Origin: allowedOrigin}});
+		const response = await fetch(`http://127.0.0.1:${port}/`, {headers: {Origin: allowedOrigin}});
 		assert.equal(response.headers.get('access-control-allow-origin'), '*');
 	});
 
-	test('rejects unknown origin', async () => {
-		const socket = new WebSocket(`ws://localhost:${port}`, {origin: 'https://evil.com'});
+	test('listens on the IPv4 loopback address only', async () => {
+		const ok = await fetch(`http://127.0.0.1:${port}/`);
+		assert.equal(ok.status, 200);
+		await assert.rejects(fetch(`http://[::1]:${port}/`), 'not reachable over IPv6 / other interfaces');
+	});
+
+		test('rejects unknown origin', async () => {
+		const socket = new WebSocket(`ws://127.0.0.1:${port}`, {origin: 'https://evil.com'});
 		socket.on('error', () => {/* Expected when the server refuses */});
 		await Promise.race([
 			new Promise<void>((resolve) => {

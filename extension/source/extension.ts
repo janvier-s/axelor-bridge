@@ -6,7 +6,7 @@ import process from 'node:process';
 import * as vscode from 'vscode';
 import {type WebSocket} from 'ws';
 import {parseMessage, type Selection, type TextMessage} from '../../shared/protocol.js';
-import {checkChange, eolOf} from '../../shared/rules.js';
+import {checkChange, eolOf, sameText} from '../../shared/rules.js';
 import * as axelor from './axelor.js';
 import * as codelens from './codelens.js';
 import {History} from './history.js';
@@ -95,6 +95,11 @@ async function openField(relPath: string, message: TextMessage): Promise<Field> 
 		browserEol: eolOf(message.text),
 		applying: 0,
 	};
+	if (alreadyOpen && !sameText(document.getText(), message.text)) {
+		// Reconnecting to a file that is still open: the browser text replaces it next, so keep it first.
+		await snapshot(field, document.getText(), 'before-destructive');
+	}
+
 	documents.set(field.uri, field);
 	void snapshot(field, message.text, 'open');
 	return field;
@@ -304,9 +309,48 @@ function onLocalSelection(event: vscode.TextEditorSelectionChangeEvent) {
 	}
 }
 
+/** The file's text on disk, or undefined if it cannot be read. */
+function diskText(document: vscode.TextDocument): string | undefined {
+	try {
+		return fs.readFileSync(document.uri.fsPath, 'utf8');
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Browser edits leave the file unsaved, so File: Revert (or "Don't save" on close) loads older text from
+ * disk; that must never reach the browser. A revert is a change that is neither ours nor an undo/redo,
+ * leaves the document clean and makes it equal to the disk text. (`isDirty` alone is not enough: on the
+ * first edit of a clean document the event still reports the document as clean.)
+ */
+function isRevert(field: Field, event: vscode.TextDocumentChangeEvent): boolean {
+	if (field.applying > 0 || event.reason !== undefined || event.document.isDirty || event.document.uri.scheme !== 'file') {
+		return false;
+	}
+
+	const disk = diskText(event.document);
+	return disk !== undefined && sameText(disk, event.document.getText());
+}
+
+/** Starts (or restarts) the server; a taken port or any other failure is shown, never thrown. */
+async function start(subscriptions: Subscriptions) {
+	try {
+		await startServer(subscriptions, openConnection);
+	} catch (error: unknown) {
+		if (error instanceof Eaddrinuse) {
+			void axelor.ui.showErrorMessage(`Axelor Bridge: port ${error.port} is already in use (maybe by the official GhostText extension). Free it, or change the setting axelorBridge.serverPort (and the page's localStorage['axelorBridge.port']).`);
+			return;
+		}
+
+		console.error('Axelor Bridge: could not start the server', error);
+		void axelor.ui.showErrorMessage(`Axelor Bridge: could not start the server: ${error instanceof Error ? error.message : String(error)}`);
+	}
+}
+
 async function onConfigurationChange(event: vscode.ConfigurationChangeEvent) {
 	if (event.affectsConfiguration('axelorBridge.serverPort')) {
-		await startServer(context.subscriptions, openConnection);
+		await start(context.subscriptions);
 	}
 }
 
@@ -316,9 +360,16 @@ function onLocalEdit(event: vscode.TextDocumentChangeEvent) {
 	}
 
 	const field = documents.get(event.document.uri.toString());
-	if (field) {
-		sendLocalText(field, editorOf(event.document));
+	if (!field) {
+		return;
 	}
+
+	if (isRevert(field, event)) {
+		axelor.onReverted(field);
+		return;
+	}
+
+	sendLocalText(field, editorOf(event.document));
 }
 
 function registerListeners(subscriptions: Subscriptions) {
@@ -343,7 +394,7 @@ function registerListeners(subscriptions: Subscriptions) {
 	registerCommand(
 		'axelorBridge.startServer',
 		async () => {
-			await startServer(subscriptions, openConnection);
+			await start(subscriptions);
 		},
 		subscriptions,
 	);
@@ -364,13 +415,7 @@ export async function activate(_context: vscode.ExtensionContext): Promise<axelo
 		},
 	});
 
-	try {
-		await startServer(subscriptions, openConnection);
-	} catch (error: unknown) {
-		if (!(error instanceof Eaddrinuse)) {
-			throw error;
-		}
-	}
+	await start(subscriptions);
 
 	// Integration tests stub the UI (modals, QuickPicks) through this object.
 	return context.extensionMode === vscode.ExtensionMode.Test ? {ui: axelor.ui} : undefined;

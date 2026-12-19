@@ -33,7 +33,7 @@ export type Client = {
 };
 
 export async function connect(origin = allowedOrigin): Promise<Client> {
-	const socket = new WebSocket(`ws://localhost:${port}`, {origin});
+	const socket = new WebSocket(`ws://127.0.0.1:${port}`, {origin});
 	const received: Array<Record<string, unknown>> = [];
 	socket.on('message', (raw) => {
 		received.push(JSON.parse(String(raw)) as Record<string, unknown>);

@@ -1,11 +1,12 @@
 import * as assert from 'node:assert/strict';
+import * as net from 'node:net';
 import {join} from 'node:path';
 import process from 'node:process';
 import * as vscode from 'vscode';
 import type {TestApi, Ui} from '../../source/axelor.js';
 import {History} from '../../source/history.js';
 import {recordRelPath} from '../../source/naming.js';
-import {connect, editorFor, meta, sleep, textMessage, typed, waitFor} from './helpers.js';
+import {connect, editorFor, meta, port, sleep, textMessage, typed, waitFor} from './helpers.js';
 
 /**
  * UI that would block or need a human (warnings, modals, QuickPicks) goes through the `ui` object the
@@ -262,6 +263,14 @@ suite('axelor', () => {
 		await vscode.commands.executeCommand('axelorBridge.restoreSnapshot');
 		const message = await waitFor('reloadAndApply', () => typed(client, 'reloadAndApply')[0]);
 		assert.equal(message.text, '<action>snapshot</action>');
+
+		// The next local edit builds on the restored text, not on the text before the restore.
+		await vscode.window.showTextDocument(editor.document);
+		await editor.edit((builder) => {
+			builder.insert(editor.document.positionAt(0), '<!-- next -->');
+		});
+		const sent = await waitFor('next edit sent', () => client.received.find((message) => !message.type && typeof message.text === 'string' && message.text.includes('<!-- next -->')));
+		assert.equal(sent.text, '<!-- next --><action>snapshot</action>');
 		client.socket.close();
 	});
 
@@ -287,5 +296,134 @@ suite('axelor', () => {
 		const texts = client.received.slice(before).filter((message) => typeof message.text === 'string' && !message.type);
 		assert.deepEqual(texts, [], 'the old text is not sent back');
 		client.socket.close();
+	});
+
+	test('revert from disk sends nothing to the browser and warns', async () => {
+		const {client, editor, axelor} = await open('<action>disk</action>');
+		await waitFor('config', () => typed(client, 'config').length > 0);
+		// Browser edits leave the file unsaved: the disk still holds the first text.
+		client.send(textMessage('<action>browser</action>', axelor));
+		await waitFor('browser text', () => editor.document.getText() === '<action>browser</action>');
+		assert.ok(editor.document.isDirty);
+		await sleep(300);
+		const before = client.received.length;
+
+		await vscode.window.showTextDocument(editor.document);
+		await vscode.commands.executeCommand('workbench.action.files.revert');
+		await waitFor('reverted', () => editor.document.getText() === '<action>disk</action>');
+		const warning = await waitFor('revert warning', () => calls.find((call) => call.kind === 'warning'));
+		assert.equal(warning.message, 'Axelor Bridge: file reverted from disk; Axelor kept its text. Use \'Reload & apply\' to push it.');
+		assert.deepEqual(warning.items, ['Reload & apply']);
+		// Selection events after the revert must not send the disk text either.
+		editor.selection = new vscode.Selection(0, 1, 0, 1);
+		await sleep(800);
+		assert.deepEqual(client.received.slice(before), [], 'nothing is sent after a revert');
+		client.socket.close();
+	});
+
+	test('undo and redo back to the saved text still sync', async () => {
+		const {client, editor} = await open('<action>u</action>');
+		await editor.edit((builder) => {
+			builder.insert(editor.document.positionAt(0), '<!-- u -->');
+		});
+		await waitFor('edit sent', () => client.received.some((message) => message.text === '<!-- u --><action>u</action>'));
+		const before = client.received.length;
+		await vscode.commands.executeCommand('undo');
+		await waitFor('undo sent', () => client.received.slice(before).some((message) => message.text === '<action>u</action>'));
+		assert.equal(editor.document.isDirty, false);
+		await vscode.commands.executeCommand('redo');
+		await waitFor('redo sent', () => client.received.slice(before).some((message) => message.text === '<!-- u --><action>u</action>'));
+		assert.deepEqual(calls.filter((call) => call.kind === 'warning'), []);
+		client.socket.close();
+	});
+
+	test('reconnecting over local changes snapshots them before applying the browser text', async () => {
+		const {client, editor, axelor} = await open('<action>first</action>');
+		await waitForOpenSnapshot(axelor);
+		client.socket.close();
+		await client.closed;
+		await sleep(300);
+		await editor.edit((builder) => {
+			builder.insert(editor.document.positionAt(0), '<!-- offline -->');
+		});
+
+		const again = await connect();
+		again.send(textMessage('<action>first</action>', axelor));
+		await waitFor('browser text applied', () => editor.document.getText() === '<action>first</action>');
+		const history = new History(join(storage, 'history'));
+		const relPath = recordRelPath(axelor);
+		const entries = await history.list(relPath);
+		const kept = entries.find((entry) => entry.message.startsWith('before-destructive'));
+		assert.ok(kept, 'before-destructive snapshot of the local text');
+		assert.equal(await history.read(relPath, kept.oid), '<!-- offline --><action>first</action>');
+		again.socket.close();
+	});
+
+	test('Reload & apply tells the user the Axelor form will be reloaded', async () => {
+		const {client} = await open('<action>reload</action>');
+		const statuses: string[] = [];
+		api.ui.setStatusBarMessage = (text) => {
+			statuses.push(text);
+		};
+
+		await vscode.commands.executeCommand('axelorBridge.reloadAndApply');
+		await waitFor('reloadAndApply', () => typed(client, 'reloadAndApply')[0]);
+		assert.ok(statuses.some((text) => text.includes('Reloading the Axelor form')), statuses.join('|'));
+		client.socket.close();
+	});
+
+	test('port in use shows an error naming the port and the setting', async () => {
+		await vscode.commands.executeCommand('axelorBridge.stopServer');
+		const blocker = net.createServer();
+		// The stopped server may need a moment to release the port.
+		for (let attempt = 0; ; attempt++) {
+			try {
+				// eslint-disable-next-line no-await-in-loop
+				await new Promise<void>((resolve, reject) => {
+					blocker.once('error', reject);
+					blocker.listen(port, '127.0.0.1', () => {
+						blocker.off('error', reject);
+						resolve();
+					});
+				});
+				break;
+			} catch (error) {
+				if (attempt > 20) {
+					throw error;
+				}
+
+				// eslint-disable-next-line no-await-in-loop
+				await sleep(100);
+			}
+		}
+
+		try {
+			await vscode.commands.executeCommand('axelorBridge.startServer');
+			const error = await waitFor('port error', () => calls.find((call) => call.kind === 'error'));
+			assert.equal(error.message, `Axelor Bridge: port ${port} is already in use (maybe by the official GhostText extension). Free it, or change the setting axelorBridge.serverPort (and the page's localStorage['axelorBridge.port']).`);
+		} finally {
+			await new Promise((resolve) => {
+				blocker.close(resolve);
+			});
+			await vscode.commands.executeCommand('axelorBridge.startServer');
+		}
+
+		const end = Date.now() + 10_000;
+		for (;;) {
+			try {
+				// eslint-disable-next-line no-await-in-loop
+				const response = await fetch(`http://127.0.0.1:${port}/`);
+				if (response.ok) {
+					break;
+				}
+			} catch (error) {
+				if (Date.now() > end) {
+					throw error;
+				}
+			}
+
+			// eslint-disable-next-line no-await-in-loop
+			await sleep(100);
+		}
 	});
 });

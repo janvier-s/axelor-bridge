@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import {documents} from './state.js';
 import {type Subscriptions} from './vscode.js';
 
-class GhostTextCodeLensProvider implements vscode.CodeLensProvider {
+class BridgeCodeLensProvider implements vscode.CodeLensProvider {
 	public readonly _onDidChangeCodeLenses = new vscode.EventEmitter<void>();
 	public readonly onDidChangeCodeLenses = this._onDidChangeCodeLenses.event;
 
@@ -13,7 +13,7 @@ class GhostTextCodeLensProvider implements vscode.CodeLensProvider {
 
 		const range = new vscode.Range(0, 0, 0, 0);
 		const command: vscode.Command = {
-			title: '👻 🌕 GhostText connected | Disconnect',
+			title: 'Axelor Bridge connected | Disconnect',
 			command: 'axelorBridge.disconnect',
 			arguments: [document.uri.toString()],
 		};
@@ -22,17 +22,16 @@ class GhostTextCodeLensProvider implements vscode.CodeLensProvider {
 }
 
 export function activate(subscriptions: Subscriptions): void {
-	const codeLensProvider = new GhostTextCodeLensProvider();
+	const codeLensProvider = new BridgeCodeLensProvider();
 	const codeLensDisposable = vscode.languages.registerCodeLensProvider(
 		{pattern: '**/*'},
 		codeLensProvider,
 	);
 	subscriptions.push(codeLensDisposable);
-	documents.onRemove(
-		() => {
-			codeLensProvider._onDidChangeCodeLenses.fire();
-		},
-		null,
-		subscriptions,
-	);
+	const refresh = () => {
+		codeLensProvider._onDidChangeCodeLenses.fire();
+	};
+
+	documents.onAdd(refresh, null, subscriptions);
+	documents.onRemove(refresh, null, subscriptions);
 }

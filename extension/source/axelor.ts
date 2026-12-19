@@ -93,6 +93,12 @@ function formatTime(iso: string): string {
 	return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
 }
 
+/** Sends `reloadAndApply` and tells the user that the Axelor form is reloaded (its unsaved edits are lost). */
+function sendReloadAndApply(field: Field, text: string) {
+	sendToBrowser(field.relPath, {type: 'reloadAndApply', text});
+	ui.setStatusBarMessage('$(sync) Reloading the Axelor form; its unsaved edits are replaced by this file.');
+}
+
 /** Asks the browser to reload the record and re-apply `text`; never sends a text that would empty the editor. */
 function reloadAndApply(field: Field, text: string) {
 	if (checkChange(field.lastBrowserText, text) === 'block') {
@@ -100,7 +106,7 @@ function reloadAndApply(field: Field, text: string) {
 		return;
 	}
 
-	sendToBrowser(field.relPath, {type: 'reloadAndApply', text});
+	sendReloadAndApply(field, text);
 }
 
 async function offerReload(field: Field, message: string, ...extra: string[]) {
@@ -148,6 +154,15 @@ async function onSaveResult(field: Field, message: SaveResultMessage) {
 
 	const reason = message.message ?? (message.error === 'readonly' ? 'the record is read-only' : 'unknown error');
 	void ui.showErrorMessage(`Axelor Bridge: save to Axelor failed: ${reason}`);
+}
+
+/**
+ * The file was reverted from disk (File: Revert, or "Don't save" on close): that text is never sent.
+ * It counts as synced so the following selection events do not send it either; the user may push it.
+ */
+export function onReverted(field: Field) {
+	field.lastSyncedText = browserText(field);
+	void offerReload(field, 'Axelor Bridge: file reverted from disk; Axelor kept its text. Use \'Reload & apply\' to push it.');
 }
 
 /** Records a version reported by the browser; the known version never goes backwards. */
@@ -271,6 +286,23 @@ function onActiveEditor(editor: vscode.TextEditor | undefined) {
 	}
 }
 
+/** Coming back to VS Code: the browser checks the record version, like when switching editors. */
+function onWindowState(state: vscode.WindowState) {
+	if (state.focused) {
+		onActiveEditor(vscode.window.activeTextEditor);
+	}
+}
+
+/** Diff texts are only needed while their document is open. */
+function onDocumentClose(document: vscode.TextDocument) {
+	if (document.uri.scheme === snapshotScheme) {
+		const id = new URLSearchParams(document.uri.query).get('text');
+		if (id !== null) {
+			texts.delete(id);
+		}
+	}
+}
+
 function activeField(): Field | undefined {
 	const uri = vscode.window.activeTextEditor?.document.uri.toString();
 	const field = uri ? documents.get(uri) : undefined;
@@ -344,7 +376,7 @@ async function onRestoreSnapshot() {
 	await replaceDocument(field, text);
 	field.lastBrowserText = text;
 	field.lastSyncedText = text;
-	sendToBrowser(field.relPath, {type: 'reloadAndApply', text});
+	sendReloadAndApply(field, text);
 }
 
 function onReloadAndApply() {
@@ -361,6 +393,8 @@ export function activate(subscriptions: Subscriptions, dependencies: Deps) {
 	vscode.workspace.onWillSaveTextDocument(onWillSave, ...setup);
 	vscode.workspace.onDidSaveTextDocument(onDidSave, ...setup);
 	vscode.window.onDidChangeActiveTextEditor(onActiveEditor, ...setup);
+	vscode.window.onDidChangeWindowState(onWindowState, ...setup);
+	vscode.workspace.onDidCloseTextDocument(onDocumentClose, ...setup);
 	vscode.workspace.onDidChangeConfiguration((event) => {
 		if (event.affectsConfiguration('axelorBridge.saveToAxelor') || event.affectsConfiguration('axelorBridge.pollSeconds')) {
 			broadcastConfig();

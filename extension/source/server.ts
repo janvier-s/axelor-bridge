@@ -37,17 +37,24 @@ async function pingResponder(_: unknown, response: http.ServerResponse) {
 	);
 }
 
-export class Eaddrinuse extends Error {}
+export class Eaddrinuse extends Error {
+	constructor(readonly port: number) {
+		super(`The port ${port} is already in use`);
+	}
+}
+
+/** Only the local machine may connect: the browser page talks to 127.0.0.1. */
+export const HOST = '127.0.0.1';
 
 async function listen(server: http.Server) {
 	const port = getPort();
 	return new Promise((resolve, reject) => {
 		server
-			.listen(getPort())
+			.listen(port, HOST)
 			.once('listening', resolve)
 			.once('error', (error) => {
 				if ((error as any).code === 'EADDRINUSE') {
-					reject(new Eaddrinuse(`The port ${port} is already in use`));
+					reject(new Eaddrinuse(port));
 				} else {
 					reject(error);
 				}
@@ -59,11 +66,19 @@ export async function startServer(
 	subscriptions: Subscriptions,
 	onConnection: (socket: WebSocket, request: http.IncomingMessage) => void,
 ) {
-	console.log('GhostText: Server starting');
+	console.log('Axelor Bridge: Server starting');
 	server?.close();
 	server = http.createServer(pingResponder);
 
-	await listen(server);
+	try {
+		await listen(server);
+	} catch (error) {
+		server.close();
+		server = undefined;
+		void vscode.commands.executeCommand('setContext', 'axelorBridge.server', false);
+		throw error;
+	}
+
 	const ws = new WebSocketServer({server});
 	ws.on('connection', (socket, request) => {
 		const {origin} = request.headers;
@@ -75,7 +90,7 @@ export async function startServer(
 
 		onConnection(socket, request);
 	});
-	console.log('GhostText: Server started');
+	console.log(`Axelor Bridge: Server started on ${HOST}:${getPort()}`);
 
 	void vscode.commands.executeCommand('setContext', 'axelorBridge.server', true);
 	subscriptions.push({
@@ -88,7 +103,7 @@ export async function startServer(
 export function stopServer(): void {
 	server?.close();
 	server = undefined;
-	console.log('GhostText: Server stopped');
+	console.log('Axelor Bridge: Server stopped');
 
 	void vscode.commands.executeCommand('setContext', 'axelorBridge.server', false);
 }
