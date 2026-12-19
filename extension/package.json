@@ -21,7 +21,6 @@
     "package": "npx --yes @vscode/vsce package --no-dependencies -o ../dist/"
   },
   "contributes": {
-    "title": "Axelor Bridge",
     "commands": [
       {
         "command": "axelorBridge.startServer",
@@ -43,7 +42,7 @@
       },
       {
         "command": "axelorBridge.reloadAndApply",
-        "title": "Axelor Bridge: Reload and apply"
+        "title": "Axelor Bridge: Reload Axelor form and apply this file"
       },
       {
         "command": "axelorBridge.disconnect",
@@ -54,9 +53,10 @@
       "title": "Axelor Bridge",
       "properties": {
         "axelorBridge.serverPort": {
-          "type": "number",
+          "type": "integer",
           "default": 4001,
-          "minimum": 0,
+          "minimum": 1024,
+          "maximum": 65535,
           "description": "Port the browser userscript connects to (default: 4001)"
         },
         "axelorBridge.allowedOrigins": {
@@ -77,7 +77,8 @@
         "axelorBridge.pollSeconds": {
           "type": "number",
           "default": 30,
-          "description": "Polling interval in seconds"
+          "minimum": 5,
+          "description": "How often (in seconds) the Axelor page checks whether someone else saved the record"
         }
       }
     }

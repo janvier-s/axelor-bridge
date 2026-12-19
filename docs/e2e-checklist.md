@@ -16,10 +16,18 @@ current text first**, so you can put it back at the end.
    by esbuild, and without it vsce walks the npm workspace and fails
    (`invalid relative path: extension/../...`).
 2. VS Code: `code --install-extension dist/axelor-bridge-<version>.vsix`. Disable the official
-   GhostText extension, or set `axelorBridge.serverPort` to another port (both default to 4001).
+   GhostText extension, or set `axelorBridge.serverPort` to another port (both default to 4001;
+   if the port is taken, VS Code shows an error naming the port and the setting). The extension
+   listens on `127.0.0.1` only (not on other network interfaces); the page connects to
+   `http://127.0.0.1:<port>`.
 3. Browser: install `userscript/dist/axelor-vscode-bridge.user.js` in Tampermonkey. Add your
-   server's address to `@match` and to the VS Code setting `axelorBridge.allowedOrigins`. If you
-   changed the port: in the Axelor page console, `localStorage.setItem('axelorBridge.port', '<port>')`.
+   server's address in Tampermonkey: open the script, **Settings** tab → **User matches** → Add
+   (e.g. `https://erp.example.com/*`); do not edit `@match`, an update of the script would reset
+   it. Add the same origin to the VS Code setting `axelorBridge.allowedOrigins`.
+   **Port:** the page uses 4001 unless the site's `localStorage['axelorBridge.port']` says
+   otherwise. If you changed `axelorBridge.serverPort`, set the same port for each Axelor site in
+   its page console: `localStorage.setItem('axelorBridge.port', '<port>')`, then reload the page
+   (the "Something else answers on port …" diagnostic points here too).
    Chrome may ask once whether the site may access devices on your local network (Local Network
    Access) on the first connect: allow it, otherwise the page shows "The browser blocked access to
    VS Code".
@@ -59,14 +67,18 @@ Open the record's form view in Axelor (read mode is fine).
   changed (form in edit mode) also answers "Saved" after ~1.5 s, without a new version.
 - [ ] **Stale save.** Make a remote change (previous step), then edit and Cmd+S in VS Code. Axelor's
   "Modification concurrente détectée" dialog is closed by the bridge, VS Code opens the diff and
-  offers **Reload & apply**. Click it: Axelor refreshes (it confirms "Les modifications en cours
-  seront perdues" by itself), then shows your VS Code text. **Your VS Code file must still hold your
+  offers **Reload & apply**. Click it: the status bar says the Axelor form is being reloaded;
+  Axelor refreshes (the bridge confirms "Les modifications en cours
+  seront perdues" by itself, and no other dialog), then shows your VS Code text. **Your VS Code file must still hold your
   text** (not the server's). Cmd+S again: "Saved to Axelor", version up by one.
 - [ ] **Show history / Restore snapshot.** Command palette → "Axelor Bridge: Show history": a list of
   snapshots (open, axelor-save, remote-save with versions); picking one opens a diff against the
   current text. "Axelor Bridge: Restore snapshot": the picked text appears in the VS Code file and,
   after a refresh, in the Axelor editor. Review it and save (Cmd+S with save-to-Axelor on, or in
   Axelor): the restored text is saved, not the text you had before.
+- [ ] **Revert in VS Code.** Type in Axelor (the VS Code file becomes unsaved), then in VS Code run
+  "File: Revert File". The Axelor text does not change; VS Code warns "file reverted from disk;
+  Axelor kept its text" and offers **Reload & apply**.
 - [ ] **VS Code stopped.** Quit VS Code (or run "Axelor Bridge: Stop server") and click "Edit in VS
   Code": the page shows "VS Code isn't reachable on port <port>. Is VS Code open with the Axelor
   Bridge extension?".

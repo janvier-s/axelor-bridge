@@ -11,3 +11,6 @@ vsc-extension-quickstart.md
 out/**
 test/**
 .vscode-test.mjs
+.github/**
+**/*.test.js
+.eslintrc*
