@@ -1,12 +1,21 @@
 import * as vscode from 'vscode';
 import {type WebSocket} from 'ws';
+import type {AxelorMeta, Message} from '../../shared/protocol.js';
 
 type Uri = string;
-type Field = {
+
+/** One bridged file. Several browser clients (tabs) may share it when they edit the same record field. */
+export type Field = {
 	uri: string;
+	/** Path relative to `<globalStorage>/files` (and to the history repo). */
+	relPath: string;
 	document: vscode.TextDocument;
-	editor: vscode.TextEditor;
-	socket: WebSocket;
+	sockets: Set<WebSocket>;
+	meta?: AxelorMeta;
+	/** Last text received from the browser (what the Axelor editor currently holds). */
+	lastBrowserText: string;
+	/** > 0 while a browser edit is being applied, so the resulting change events are not echoed. */
+	applying: number;
 };
 
 class State extends Map<Uri, Field> {
@@ -24,13 +33,54 @@ class State extends Map<Uri, Field> {
 	}
 
 	override delete(uri: Uri) {
+		const field = this.get(uri);
 		const removed = super.delete(uri);
+		if (field) {
+			// Closing only drops the connection; nothing is ever sent to the browser on close.
+			for (const socket of field.sockets) {
+				socket.close();
+			}
+
+			field.sockets.clear();
+		}
+
 		if (removed) {
 			this.remove.fire(uri);
 		}
 
 		return removed;
 	}
+
+	override clear() {
+		for (const uri of [...this.keys()]) {
+			this.delete(uri);
+		}
+	}
+
+	byRelPath(relPath: string): Field | undefined {
+		for (const field of this.values()) {
+			if (field.relPath === relPath) {
+				return field;
+			}
+		}
+
+		return undefined;
+	}
 }
 
 export const documents = new State();
+
+/** Sends `msg` to every browser client connected to `relPath` (optionally except one). */
+export function sendToBrowser(relPath: string, msg: Message, except?: WebSocket): void {
+	const field = documents.byRelPath(relPath);
+	if (!field) {
+		return;
+	}
+
+	const data = JSON.stringify(msg);
+	for (const socket of field.sockets) {
+		if (socket !== except && socket.readyState === socket.OPEN) {
+			socket.send(data);
+		}
+	}
+}

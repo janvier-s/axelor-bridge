@@ -1,9 +1,17 @@
 import * as http from 'node:http';
 import * as vscode from 'vscode';
 import {type WebSocket, WebSocketServer} from 'ws';
+import {isAllowedOrigin} from './origin.js';
 import {type Subscriptions} from './vscode.js';
 
 let server: http.Server | undefined;
+
+/** Close code sent to clients whose page origin is not allowed (the userscript shows it as a diagnostic). */
+export const ORIGIN_REJECTED = 4003;
+
+function getAllowedOrigins(): string[] {
+	return vscode.workspace.getConfiguration('axelorBridge').get<string[]>('allowedOrigins', ['http://localhost:8080']);
+}
 
 function getPort() {
 	return vscode.workspace.getConfiguration('axelorBridge').get('serverPort', 4001);
@@ -51,7 +59,16 @@ export async function startServer(
 
 	await listen(server);
 	const ws = new WebSocketServer({server});
-	ws.on('connection', onConnection);
+	ws.on('connection', (socket, request) => {
+		const {origin} = request.headers;
+		if (!isAllowedOrigin(origin, getAllowedOrigins())) {
+			console.warn(`Axelor Bridge: rejected connection from origin ${origin ?? '(none)'}`);
+			socket.close(ORIGIN_REJECTED, 'Origin not allowed; add it to axelorBridge.allowedOrigins');
+			return;
+		}
+
+		onConnection(socket, request);
+	});
 	console.log('GhostText: Server started');
 
 	void vscode.commands.executeCommand('setContext', 'axelorBridge.server', true);

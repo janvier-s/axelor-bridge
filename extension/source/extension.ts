@@ -1,155 +1,261 @@
+import * as fs from 'node:fs';
+import {dirname} from 'node:path';
 import {promisify} from 'node:util';
-import {tmpdir} from 'node:os';
 import {execFile} from 'node:child_process';
 import process from 'node:process';
-import {type IncomingMessage} from 'node:http';
 import * as vscode from 'vscode';
 import {type WebSocket} from 'ws';
-import filenamify from 'filenamify';
+import {parseMessage, type Selection, type TextMessage} from '../../shared/protocol.js';
+import {checkChange} from '../../shared/rules.js';
 import * as codelens from './codelens.js';
-import {documents} from './state.js';
+import {History} from './history.js';
+import {ghostTextRelPath, recordRelPath} from './naming.js';
+import {documents, sendToBrowser, type Field} from './state.js';
 import {Eaddrinuse, startServer, stopServer} from './server.js';
 import {registerCommand, type Subscriptions} from './vscode.js';
 
-/** When the browser sends new content, the editor should not detect this "change" event and echo it */
-let updateFromBrowserInProgress = false;
+export {sendToBrowser} from './state.js';
 
 const exec = promisify(execFile);
 let context: vscode.ExtensionContext;
+let history: History;
+
+/** Fields being opened, so two clients for the same record never open two editors. */
+const opening = new Map<string, Promise<Field>>();
 
 const osxFocus = `
 	tell application "Visual Studio Code"
 		activate
 	end tell`;
 function bringEditorToFront() {
-	if (process.platform === 'darwin') {
+	if (process.platform === 'darwin' && context.extensionMode !== vscode.ExtensionMode.Test) {
 		void exec('osascript', ['-e', osxFocus]);
 	}
 }
 
-type Tab = {document: vscode.TextDocument; editor: vscode.TextEditor};
-
-async function initView(title: string, socket: WebSocket) {
-	const t = new Date();
-	// This string is visible if multiple tabs are open from the same page
-	const avoidsOverlappingFiles = `${t.getHours()}-${t.getMinutes()}-${t.getSeconds()}`;
-	const filename = `${filenamify(title.trim(), {replacement: '-'})}.${getFileExtension()}`;
-	const file = vscode.Uri.from({
-		scheme: 'untitled',
-		path: `${tmpdir()}/${avoidsOverlappingFiles}/${filename}`,
-	});
-	const document = await vscode.workspace.openTextDocument(file);
-	const editor = await vscode.window.showTextDocument(document, {
-		viewColumn: vscode.ViewColumn.Active,
-		preview: false,
-	});
-
-	bringEditorToFront();
-	const uriString = file.toString();
-	documents.set(uriString, {
-		uri: uriString,
-		document,
-		editor,
-		socket,
-	});
-	documents.onRemove((removedUriString) => {
-		if (uriString === removedUriString) {
-			socket.close();
-		}
-	});
-	return {document, editor};
+/** `<globalStorage>/files` as a `file:` URI (globalStorageUri may use the `vscode-userdata:` scheme). */
+function filesRoot(): vscode.Uri {
+	return vscode.Uri.joinPath(vscode.Uri.file(context.globalStorageUri.fsPath), 'files');
 }
 
-function openConnection(socket: WebSocket, request: IncomingMessage) {
-	// Only the background page can connect to this server
-	try {
-		if (!new URL(request.headers.origin!).protocol.endsWith('extension:')) {
-			socket.close();
-			return;
+function relPathFor(message: TextMessage): string {
+	return message.axelor ? recordRelPath(message.axelor) : ghostTextRelPath(message.title ?? '', new Date());
+}
+
+/** View column of a tab already showing `uri`, so reopening never duplicates the tab in another group. */
+function existingViewColumn(uri: vscode.Uri): vscode.ViewColumn | undefined {
+	for (const group of vscode.window.tabGroups.all) {
+		for (const tab of group.tabs) {
+			if (tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === uri.toString()) {
+				return group.viewColumn;
+			}
 		}
-	} catch {
-		socket.close();
+	}
+
+	return undefined;
+}
+
+async function snapshot(field: Field, text: string, trigger: 'open' | 'before-destructive') {
+	try {
+		await history.snapshot(field.relPath, text, {
+			trigger,
+			version: field.meta?.version,
+			origin: field.meta?.origin,
+		});
+	} catch (error) {
+		console.error('Axelor Bridge: snapshot failed', error);
+	}
+}
+
+/** Writes the browser text to the record's real file (unless it is already open) and shows it. */
+async function openField(relPath: string, message: TextMessage): Promise<Field> {
+	const uri = vscode.Uri.joinPath(filesRoot(), ...relPath.split('/'));
+	const alreadyOpen = vscode.workspace.textDocuments.some((document) => document.uri.toString() === uri.toString());
+	if (!alreadyOpen) {
+		await fs.promises.mkdir(dirname(uri.fsPath), {recursive: true});
+		await fs.promises.writeFile(uri.fsPath, message.text, 'utf8');
+	}
+
+	const document = await vscode.workspace.openTextDocument(uri);
+	await vscode.window.showTextDocument(document, {
+		viewColumn: existingViewColumn(uri) ?? vscode.ViewColumn.Active,
+		preview: false,
+	});
+	bringEditorToFront();
+
+	const field: Field = {
+		uri: uri.toString(),
+		relPath,
+		document,
+		sockets: new Set(),
+		meta: message.axelor,
+		lastBrowserText: message.text,
+		applying: 0,
+	};
+	documents.set(field.uri, field);
+	void snapshot(field, message.text, 'open');
+	return field;
+}
+
+async function fieldFor(relPath: string, message: TextMessage): Promise<Field> {
+	const existing = documents.byRelPath(relPath);
+	if (existing) {
+		return existing;
+	}
+
+	let pending = opening.get(relPath);
+	if (!pending) {
+		pending = openField(relPath, message).finally(() => {
+			opening.delete(relPath);
+		});
+		opening.set(relPath, pending);
+	}
+
+	return pending;
+}
+
+function editorOf(document: vscode.TextDocument): vscode.TextEditor | undefined {
+	return vscode.window.visibleTextEditors.find((editor) => editor.document === document);
+}
+
+/** Applies browser text to the file. Never empties a non-empty file; snapshots before large removals. */
+async function applyBrowserText(field: Field, text: string, selections: Selection[]) {
+	field.lastBrowserText = text;
+	const {document} = field;
+	const current = document.getText();
+	if (current === text) {
 		return;
 	}
 
-	let tab: Promise<Tab>;
+	const decision = checkChange(current, text);
+	if (decision !== 'apply') {
+		await snapshot(field, current, 'before-destructive');
+	}
 
-	socket.on('close', async () => {
-		const {document} = await tab;
-		documents.delete(document.uri.toString());
+	if (decision === 'block') {
+		console.warn(`Axelor Bridge: ignored empty text from the browser for ${field.relPath}`);
+		return;
+	}
+
+	const edit = new vscode.WorkspaceEdit();
+	edit.replace(document.uri, new vscode.Range(0, 0, document.lineCount, 0), text);
+	field.applying++;
+	try {
+		await vscode.workspace.applyEdit(edit);
+		const editor = editorOf(document);
+		if (editor) {
+			editor.selections = selections.map(
+				(selection) =>
+					new vscode.Selection(document.positionAt(selection.start), document.positionAt(selection.end)),
+			);
+		}
+	} finally {
+		field.applying--;
+	}
+}
+
+function openConnection(socket: WebSocket) {
+	let field: Field | undefined;
+	let queue = Promise.resolve();
+
+	socket.on('close', () => {
+		if (!field) {
+			return;
+		}
+
+		field.sockets.delete(socket);
+		if (field.sockets.size === 0) {
+			documents.delete(field.uri);
+		}
 	});
+
+	const handle = async (raw: string) => {
+		const message = parseMessage(raw);
+		if (!message || 'type' in message) {
+			// Typed Axelor messages are handled by Task 6; invalid payloads are ignored.
+			return;
+		}
+
+		if (socket.readyState !== socket.OPEN) {
+			return;
+		}
+
+		field ??= await fieldFor(relPathFor(message), message);
+		field.sockets.add(socket);
+		if (message.axelor) {
+			field.meta = message.axelor;
+		}
+
+		await applyBrowserText(field, message.text, message.selections);
+		// Keep other browser tabs on the same record in sync (last writer wins).
+		sendToBrowser(field.relPath, {text: message.text, selections: message.selections}, socket);
+	};
 
 	// Listen for incoming messages on the WebSocket
 	// Don't `await` anything before this or else it might come too late
-	socket.on('message', async (rawMessage) => {
-		const {text, selections, title} = JSON.parse(String(rawMessage)) as {
-			text: string;
-			title: string;
-			selections: Array<{start: number; end: number}>;
-		};
-
-		tab ??= initView(title, socket);
-		const {document, editor} = await tab;
-
-		// When a message is received, replace the document content with the message
-		const edit = new vscode.WorkspaceEdit();
-		edit.replace(document.uri, new vscode.Range(0, 0, document.lineCount, 0), text);
-
-		updateFromBrowserInProgress = true;
-		await vscode.workspace.applyEdit(edit);
-		updateFromBrowserInProgress = false;
-
-		editor.selections = selections.map(
-			(selection) =>
-				new vscode.Selection(
-					document.positionAt(selection.start),
-					document.positionAt(selection.end),
-				),
-		);
+	socket.on('message', (raw) => {
+		// Process messages in order: each one may open the file or apply an edit.
+		queue = queue.then(async () => handle(String(raw))).catch((error: unknown) => {
+			console.error('Axelor Bridge: failed to handle message', error);
+		});
 	});
 }
 
-function getFileExtension(): string {
-	// Use || to set the default or else an empty field will override it
-	// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-	return vscode.workspace.getConfiguration('axelorBridge').get('fileExtension') || 'ghosttext';
-}
-
-function mapEditorSelections(
-	document: vscode.TextDocument,
-	selections: readonly vscode.Selection[],
-) {
+function mapEditorSelections(document: vscode.TextDocument, selections: readonly vscode.Selection[]) {
 	return selections.map((selection) => ({
 		start: document.offsetAt(selection.start),
 		end: document.offsetAt(selection.end),
 	}));
 }
 
-function onDisconnectCommand(
-	uriString: string | undefined = vscode.window.activeTextEditor?.document.uri.toString(),
-) {
+/** Sends the document to the browser unless it is our own echo or would wipe the browser's text. */
+function sendLocalText(field: Field, editor: vscode.TextEditor | undefined) {
+	if (field.applying > 0 || field.document.isClosed) {
+		return;
+	}
+
+	const text = field.document.getText();
+	if (checkChange(field.lastBrowserText, text) === 'block') {
+		return;
+	}
+
+	const selections = editor ? mapEditorSelections(field.document, editor.selections) : [];
+	sendToBrowser(field.relPath, {text, selections});
+}
+
+function onDisconnectCommand(uriString: string | undefined = vscode.window.activeTextEditor?.document.uri.toString()) {
 	if (uriString) {
 		documents.delete(uriString);
 	}
 }
 
-async function onDocumentClose(closedDocument: vscode.TextDocument) {
+/** Closing the last tab of a bridged file disconnects it. Nothing is sent to the browser. */
+function onTabsChange(event: vscode.TabChangeEvent) {
+	for (const tab of event.closed) {
+		if (!(tab.input instanceof vscode.TabInputText)) {
+			continue;
+		}
+
+		const uri = tab.input.uri.toString();
+		if (documents.has(uri) && existingViewColumn(tab.input.uri) === undefined) {
+			documents.delete(uri);
+		}
+	}
+}
+
+function onDocumentClose(closedDocument: vscode.TextDocument) {
+	// A language-mode change also closes/reopens the document while its tab stays: keep the connection then.
 	// https://github.com/fregante/GhostText-for-VSCode/issues/2
-	if (closedDocument.isClosed) {
+	if (existingViewColumn(closedDocument.uri) === undefined) {
 		documents.delete(closedDocument.uri.toString());
 	}
 }
 
-async function onLocalSelection(event: vscode.TextEditorSelectionChangeEvent) {
-	const document = event.textEditor.document;
-	const field = documents.get(document.uri.toString());
-	if (!field) {
-		return;
+function onLocalSelection(event: vscode.TextEditorSelectionChangeEvent) {
+	const field = documents.get(event.textEditor.document.uri.toString());
+	if (field) {
+		sendLocalText(field, event.textEditor);
 	}
-
-	const content = document.getText();
-	const selections = mapEditorSelections(document, field.editor.selections);
-	field.socket.send(JSON.stringify({text: content, selections}));
 }
 
 async function onConfigurationChange(event: vscode.ConfigurationChangeEvent) {
@@ -158,20 +264,15 @@ async function onConfigurationChange(event: vscode.ConfigurationChangeEvent) {
 	}
 }
 
-async function onLocalEdit(event: vscode.TextDocumentChangeEvent) {
-	if (updateFromBrowserInProgress || event.contentChanges.length === 0) {
+function onLocalEdit(event: vscode.TextDocumentChangeEvent) {
+	if (event.contentChanges.length === 0) {
 		return;
 	}
 
-	const document = event.document;
-	const field = documents.get(document.uri.toString());
-	if (!field) {
-		return;
+	const field = documents.get(event.document.uri.toString());
+	if (field) {
+		sendLocalText(field, editorOf(event.document));
 	}
-
-	const content = document.getText();
-	const selections = mapEditorSelections(document, field.editor.selections);
-	field.socket.send(JSON.stringify({text: content, selections}));
 }
 
 function registerListeners(subscriptions: Subscriptions) {
@@ -182,6 +283,7 @@ function registerListeners(subscriptions: Subscriptions) {
 	// This event is already debounced
 	vscode.workspace.onDidChangeConfiguration(onConfigurationChange, ...setup);
 	vscode.workspace.onDidCloseTextDocument(onDocumentClose, ...setup);
+	vscode.window.tabGroups.onDidChangeTabs(onTabsChange, ...setup);
 	vscode.window.onDidChangeTextEditorSelection(onLocalSelection, ...setup);
 	vscode.workspace.onDidChangeTextDocument(onLocalEdit, ...setup);
 	registerCommand('axelorBridge.disconnect', onDisconnectCommand, subscriptions);
@@ -199,9 +301,16 @@ export async function activate(_context: vscode.ExtensionContext) {
 	// Set global
 	context = _context;
 	const {subscriptions} = context;
+	history = new History(vscode.Uri.joinPath(context.globalStorageUri, 'history').fsPath);
 
 	// Listen to commands before starting the server
 	registerListeners(subscriptions);
+
+	subscriptions.push({
+		dispose() {
+			documents.clear();
+		},
+	});
 
 	try {
 		await startServer(subscriptions, openConnection);
@@ -212,10 +321,4 @@ export async function activate(_context: vscode.ExtensionContext) {
 
 		throw error;
 	}
-
-	subscriptions.push({
-		dispose() {
-			documents.clear();
-		},
-	});
 }
