@@ -3,7 +3,7 @@
 	"compilerOptions": {
 		"module": "ESNext",
 		"rootDir": "..",
-		"types": ["node"]
+		"types": ["node", "mocha"]
 	},
-	"include": ["source"]
+	"include": ["source", "test"]
 }

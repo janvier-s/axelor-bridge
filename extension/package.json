@@ -13,7 +13,9 @@
   "main": "./dist/extension.js",
   "scripts": {
     "build": "esbuild source/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
-    "test": "vitest run --passWithNoTests",
+    "test": "npm run test:unit && npm run test:integration",
+    "test:unit": "vitest run --dir source",
+    "test:integration": "node test/run-integration.mjs",
     "lint": "tsc --noEmit -p .",
     "vscode:prepublish": "npm run build"
   },
@@ -84,12 +86,15 @@
   ],
   "dependencies": {
     "filenamify": "^4.3.0",
-    "ws": "^8.13.0",
-    "isomorphic-git": "^1.27.0"
+    "isomorphic-git": "^1.27.0",
+    "ws": "^8.13.0"
   },
   "devDependencies": {
+    "@types/mocha": "^10.0.10",
     "@types/vscode": "^1.90.0",
-    "@types/ws": "^8.5.4"
+    "@types/ws": "^8.5.4",
+    "@vscode/test-cli": "^0.0.16",
+    "@vscode/test-electron": "^4.0.0"
   },
   "engines": {
     "vscode": "^1.90.0"
