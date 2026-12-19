@@ -2,7 +2,7 @@
 	"extends": "../tsconfig.base.json",
 	"compilerOptions": {
 		"module": "ESNext",
-		"rootDir": "source",
+		"rootDir": "..",
 		"types": ["node"]
 	},
 	"include": ["source"]
