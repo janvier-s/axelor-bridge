@@ -215,7 +215,9 @@ function openConnection(socket: WebSocket) {
 		}
 
 		if (message.axelor) {
-			field.meta = message.axelor;
+			// Text messages may carry an older form version than one already learned from a save/poll.
+			const known = field.meta?.version ?? message.axelor.version;
+			field.meta = {...message.axelor, version: Math.max(known, message.axelor.version)};
 		}
 
 		if (await applyBrowserText(field, message.text, message.selections)) {

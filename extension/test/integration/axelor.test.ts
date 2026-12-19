@@ -49,6 +49,8 @@ suite('axelor', () => {
 	teardown(async () => {
 		Object.assign(api.ui, original);
 		await vscode.workspace.getConfiguration('axelorBridge').update('saveToAxelor', undefined, vscode.ConfigurationTarget.Global);
+		await vscode.workspace.getConfiguration('files').update('autoSave', undefined, vscode.ConfigurationTarget.Global);
+		await vscode.workspace.getConfiguration('files').update('autoSaveDelay', undefined, vscode.ConfigurationTarget.Global);
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 	});
 
@@ -159,6 +161,76 @@ suite('axelor', () => {
 		assert.equal(left.getText(), '<action>server</action>');
 		const warning = await waitFor('reload offer', () => calls.find((call) => call.kind === 'warning'));
 		assert.ok(warning.items.includes('Reload & apply'));
+		client.socket.close();
+	});
+
+	test('reloaded text becomes the baseline for save-to-Axelor', async () => {
+		const {client, editor} = await open('<action>a</action>');
+		await setSaveToAxelor(true);
+		await vscode.commands.executeCommand('axelorBridge.reloadAndApply');
+		await waitFor('reloadAndApply', () => typed(client, 'reloadAndApply')[0]);
+		// The browser reloaded the record and now holds a much longer server text.
+		const reloaded = `<action>${'r'.repeat(300)}</action>`;
+		client.send({type: 'reloaded', version: 3, text: reloaded});
+		await sleep(300);
+
+		await editor.edit((builder) => {
+			builder.insert(editor.document.positionAt(0), ' ');
+		});
+		await vscode.commands.executeCommand('workbench.action.files.save');
+		const modal = await waitFor('modal against reloaded text', () => calls.find((call) => call.kind === 'modal'));
+		assert.equal(modal.message, 'This removes more than half of the code. Save to Axelor anyway?');
+		await sleep(300);
+		assert.deepEqual(typed(client, 'save'), []);
+		client.socket.close();
+	});
+
+	test('known version never goes backwards', async () => {
+		const {client, axelor} = await open('<action>v</action>');
+		client.send({type: 'saveResult', ok: true, version: 6, serverText: '<action>v</action>'});
+		await sleep(300);
+		// A text message still carrying the older form version must not lower the known version.
+		client.send(textMessage('<action>v2</action>', {...axelor, version: 5}));
+		await sleep(300);
+		client.send({type: 'remoteVersion', version: 6, updatedBy: 'Me', updatedOn: '2026-12-19T10:00:00Z', serverText: '<action>v2</action>'});
+		await sleep(800);
+		assert.deepEqual(calls.filter((call) => call.kind === 'warning'), [], 'our own save is not reported as a remote one');
+		client.socket.close();
+	});
+
+	test('auto-save never saves to Axelor', async () => {
+		const {client, editor} = await open('<action>auto</action>');
+		await setSaveToAxelor(true);
+		await vscode.workspace.getConfiguration('files').update('autoSaveDelay', 100, vscode.ConfigurationTarget.Global);
+		await vscode.workspace.getConfiguration('files').update('autoSave', 'afterDelay', vscode.ConfigurationTarget.Global);
+		await editor.edit((builder) => {
+			builder.insert(editor.document.positionAt(0), '<!-- auto -->');
+		});
+		await waitFor('auto-saved', () => !editor.document.isDirty);
+		await sleep(800);
+		assert.deepEqual(typed(client, 'save'), [], 'auto-save sends no save');
+		client.socket.close();
+	});
+
+	test('confirm declined resets sync without resending', async () => {
+		const long = `<action>${'d'.repeat(100)}</action>`;
+		const {client, editor} = await open(long);
+		await editor.edit((builder) => {
+			builder.replace(new vscode.Range(editor.document.positionAt(0), editor.document.positionAt(long.length)), '<d/>');
+		});
+		await waitFor('short text sent', () => client.received.some((message) => message.text === '<d/>'));
+		const before = client.received.length;
+
+		client.send({type: 'confirmDeclined'});
+		const warning = await waitFor('declined warning', () => calls.find((call) => call.kind === 'warning'));
+		assert.equal(warning.message, 'Axelor kept its text; this file now differs from the browser. Use \'Reload & apply\' to push it, or edit to continue.');
+		await sleep(500);
+		assert.equal(client.received.length, before, 'nothing is resent automatically');
+
+		await editor.edit((builder) => {
+			builder.insert(editor.document.positionAt(0), '<!-- next -->');
+		});
+		await waitFor('next edit sent', () => client.received.some((message) => message.text === '<!-- next --><d/>'));
 		client.socket.close();
 	});
 

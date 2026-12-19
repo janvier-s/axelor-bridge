@@ -150,6 +150,8 @@ suite('session', () => {
 		client.send(textMessage('<action>close me</action>', axelor));
 		const editor = await waitFor('editor', () => editorFor(axelor));
 		await waitFor('text', () => editor.document.getText() === '<action>close me</action>');
+		// The `config` sent on connect may arrive after the text is applied; it is not part of closing.
+		await waitFor('config', () => client.received.some((message) => message.type === 'config'));
 		const before = client.received.length;
 
 		await vscode.window.showTextDocument(editor.document);

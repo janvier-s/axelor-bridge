@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import {type WebSocket} from 'ws';
-import type {ConfigMessage, RemoteVersionMessage, SaveResultMessage, TypedMessage} from '../../shared/protocol.js';
+import type {ConfigMessage, ReloadedMessage, RemoteVersionMessage, SaveResultMessage, TypedMessage} from '../../shared/protocol.js';
 import {checkChange} from '../../shared/rules.js';
 import type {History, HistoryEntry, SnapshotTrigger} from './history.js';
 import {documents, sendToBrowser, type Field} from './state.js';
@@ -118,10 +118,7 @@ async function onRemoteVersion(field: Field, message: RemoteVersionMessage) {
 		return;
 	}
 
-	if (field.meta) {
-		field.meta.version = message.version;
-	}
-
+	noteVersion(field, message.version);
 	await snapshot(field, message.serverText, 'remote-save', message.version);
 	// Not awaited: a pending notification must never hold up the next message from the browser.
 	void offerReload(field, `${message.updatedBy} saved this record at ${formatTime(message.updatedOn)}`, showDiffButton)
@@ -134,10 +131,7 @@ async function onRemoteVersion(field: Field, message: RemoteVersionMessage) {
 
 async function onSaveResult(field: Field, message: SaveResultMessage) {
 	if (message.ok) {
-		if (message.version !== undefined && field.meta) {
-			field.meta.version = message.version;
-		}
-
+		noteVersion(field, message.version);
 		await snapshot(field, message.serverText ?? field.document.getText(), 'axelor-save', message.version);
 		ui.setStatusBarMessage(`$(check) Saved to Axelor${message.version === undefined ? '' : ` (v${message.version})`}`);
 		return;
@@ -156,6 +150,22 @@ async function onSaveResult(field: Field, message: SaveResultMessage) {
 	void ui.showErrorMessage(`Axelor Bridge: save to Axelor failed: ${reason}`);
 }
 
+/** Records a version reported by the browser; the known version never goes backwards. */
+export function noteVersion(field: Field, version: number | undefined) {
+	if (version !== undefined && field.meta) {
+		field.meta.version = Math.max(field.meta.version, version);
+	}
+}
+
+/** The browser reloaded the record: its text is now the authoritative baseline. Local edits are kept. */
+function onReloaded(field: Field, message: ReloadedMessage) {
+	noteVersion(field, message.version);
+	if (checkChange(field.lastBrowserText, message.text) !== 'block') {
+		field.lastBrowserText = message.text;
+		field.lastSyncedText = message.text;
+	}
+}
+
 /** Handles a typed message from the browser for `field`. */
 export async function handleTypedMessage(field: Field, message: TypedMessage) {
 	switch (message.type) {
@@ -170,15 +180,20 @@ export async function handleTypedMessage(field: Field, message: TypedMessage) {
 		}
 
 		case 'reloaded': {
-			if (field.meta) {
-				field.meta.version = message.version;
-			}
+			onReloaded(field, message);
+			break;
+		}
 
+		case 'confirmDeclined': {
+			// The browser kept its text: VS Code is no longer in sync with it. Nothing is resent
+			// automatically (that would re-prompt in a loop); the next local edit or save syncs again.
+			field.lastSyncedText = field.lastBrowserText;
+			void offerReload(field, 'Axelor kept its text; this file now differs from the browser. Use \'Reload & apply\' to push it, or edit to continue.');
 			break;
 		}
 
 		default: {
-			// `confirmDeclined` needs no action; VS Code -> browser types are ignored if echoed.
+			// VS Code -> browser types are ignored if echoed.
 			break;
 		}
 	}
@@ -206,10 +221,27 @@ function broadcastConfig() {
 	}
 }
 
-/** File save: with `saveToAxelor` on, also asks the browser to save the record. Off: sends nothing. */
+/** Documents whose pending save was started by the user (Cmd+S), not by auto-save. */
+const manualSaves = new Set<string>();
+
+function onWillSave(event: vscode.TextDocumentWillSaveEvent) {
+	const uri = event.document.uri.toString();
+	if (event.reason === vscode.TextDocumentSaveReason.Manual) {
+		manualSaves.add(uri);
+	} else {
+		manualSaves.delete(uri);
+	}
+}
+
+/**
+ * Manual file save: with `saveToAxelor` on, also asks the browser to save the record.
+ * Off, or an auto-save: sends nothing.
+ */
 async function onDidSave(document: vscode.TextDocument) {
-	const field = documents.get(document.uri.toString());
-	if (!field || !configMessage().saveToAxelor) {
+	const uri = document.uri.toString();
+	const manual = manualSaves.delete(uri);
+	const field = documents.get(uri);
+	if (!manual || !field || !configMessage().saveToAxelor) {
 		return;
 	}
 
@@ -304,6 +336,7 @@ export function activate(subscriptions: Subscriptions, dependencies: Deps) {
 	deps = dependencies;
 	const setup = [null, subscriptions] as const;
 	subscriptions.push(vscode.workspace.registerTextDocumentContentProvider(snapshotScheme, snapshotProvider));
+	vscode.workspace.onWillSaveTextDocument(onWillSave, ...setup);
 	vscode.workspace.onDidSaveTextDocument(onDidSave, ...setup);
 	vscode.window.onDidChangeActiveTextEditor(onActiveEditor, ...setup);
 	vscode.workspace.onDidChangeConfiguration((event) => {
