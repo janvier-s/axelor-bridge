@@ -121,7 +121,7 @@ export function installFetch(port: number, record: FakeRecord) {
 		const url = String(input);
 		const json = (body: unknown) => new Response(JSON.stringify(body), {status: 200, headers: {'Content-Type': 'application/json'}});
 		if (url === `http://localhost:${port}/`) {
-			return json({ProtocolVersion: 1, WebSocketPort: port});
+			return json({ProtocolVersion: 1, WebSocketPort: port, Axelor: true});
 		}
 
 		if (url.endsWith('/ws/action') && init?.method === 'POST') {

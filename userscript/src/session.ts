@@ -6,6 +6,9 @@ import {
 	clickToolbar, clickToolbarAsync, DIALOG_CANCEL, DIALOG_CONFIRM, type EditorInfo, editorInfo, fetchRecord,
 	findEditors, isConflictDialog, openDialogs, parseHash, type RecordData, resolveModel, TOOLBAR_ITEM, waitFor,
 } from './axelor.js';
+import {
+	diagnose, LocalNetworkBlockedError, localNetworkDenied, MonacoMissingError, NotBridgeError,
+} from './diagnostics.js';
 import {showDiagnostic, toast} from './ui.js';
 
 /**
@@ -107,7 +110,7 @@ export class Session {
 
 			this.attach(this.element);
 			if (!this.model) {
-				throw new Error('No code editor API found on this page.');
+				throw new MonacoMissingError();
 			}
 
 			this.stage = 'record';
@@ -160,12 +163,29 @@ export class Session {
 	// ---- Connection -------------------------------------------------------------------------
 
 	private async ping(): Promise<PingResponse> {
-		const response = await fetch(`http://localhost:${this.port}/`);
-		if (!response.ok) {
-			throw new Error(`HTTP ${response.status} from port ${this.port}`);
+		let response: Response;
+		try {
+			response = await fetch(`http://localhost:${this.port}/`);
+		} catch (error) {
+			throw (await localNetworkDenied()) ? new LocalNetworkBlockedError(errorText(error)) : error;
 		}
 
-		return (await response.json()) as PingResponse;
+		if (!response.ok) {
+			throw new NotBridgeError(`HTTP ${response.status} from port ${this.port}`);
+		}
+
+		let body: PingResponse;
+		try {
+			body = (await response.json()) as PingResponse;
+		} catch {
+			throw new NotBridgeError('Ping reply is not JSON');
+		}
+
+		if (body?.Axelor !== true) {
+			throw new NotBridgeError('Ping reply lacks "Axelor": true');
+		}
+
+		return body;
 	}
 
 	/** Opens the socket and sends the first text message; resolves once it is sent. */
@@ -216,7 +236,17 @@ export class Session {
 
 	/** Single place where failures become page diagnostics (Task 8 refines the wording per error). */
 	protected report(stage: Stage, error: unknown): void {
-		showDiagnostic(`${errorText(error)} [${stage}]`);
+		if (stage === 'record') {
+			showDiagnostic(`${errorText(error)} [${stage}]`);
+			return;
+		}
+
+		if (stage === 'monaco' && !(error instanceof MonacoMissingError)) {
+			showDiagnostic(errorText(error));
+			return;
+		}
+
+		showDiagnostic(diagnose(error, stage, {port: this.port, origin: window.location.origin}).message);
 	}
 
 	private setState(state: SessionState) {
