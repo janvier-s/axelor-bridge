@@ -46,7 +46,8 @@ beforeEach(() => {
 afterEach(() => {
 	session?.stop();
 	session = undefined;
-	document.body.innerHTML = '';
+	// A fresh <body>: tests add click listeners to it, which must not leak into the next test.
+	document.body.replaceWith(document.createElement('body'));
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
 });
