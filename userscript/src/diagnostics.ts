@@ -1,6 +1,9 @@
 export type DiagnosticCode =
 	| 'vscode-not-running' | 'not-axelor-bridge' | 'origin-rejected' | 'local-network-blocked' | 'monaco-missing';
 
+/** Close code the extension uses when it rejects the page's origin. */
+export const ORIGIN_REJECTED_CODE = 4003;
+
 export type DiagnoseStage = 'ping' | 'socket' | 'monaco';
 
 /** Ping answered, but not by the Axelor Bridge extension. */
@@ -28,7 +31,7 @@ export function diagnose(
 		return {code: 'monaco-missing', message: 'No code editor API found on this page.'};
 	}
 
-	if (stage === 'socket' && !(error instanceof Error && 'code' in error)) {
+	if (stage === 'socket' && (error as {code?: number} | undefined)?.code !== ORIGIN_REJECTED_CODE) {
 		return {code: 'vscode-not-running', message: notRunning(port)};
 	}
 

@@ -2,7 +2,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {diagnose} from '../src/diagnostics.js';
 import {SocketClosedError, Session} from '../src/session.js';
-import {editorElement, editorFixture, FakeWebSocket, installFetch, installMonaco, toolbarFixture } from './fakes.js';
+import {editorElement, editorFixture, FakeWebSocket, installFetch, installMonaco, toolbarFixture, waitFor} from './fakes.js';
 
 const PORT = 47_998;
 const ctx = {port: PORT, origin: 'https://erp.example.com'};
@@ -41,7 +41,28 @@ function pingFails() {
 	});
 }
 
+async function closeBeforeReply(code: number) {
+	page();
+	session = new Session(editorElement(), PORT);
+	const started = session.start();
+	await waitFor(() => FakeWebSocket.instances.length === 1);
+	FakeWebSocket.instances[0].open();
+	await started;
+	FakeWebSocket.instances[0].onclose?.({code, reason: ''});
+}
+
 describe('diagnose', () => {
+	it('session: close 4003 before first reply shows origin-rejected with origin', async () => {
+		await closeBeforeReply(4003);
+		expect(toastText()).toContain(`VS Code refused this page. Add ${window.location.origin} to axelorBridge.allowedOrigins.`);
+	});
+
+	it('session: close 1006 before first reply shows vscode-not-running', async () => {
+		await closeBeforeReply(1006);
+		expect(toastText()).toContain(`VS Code isn't reachable on port ${PORT}.`);
+		expect(diagnose(new SocketClosedError(1000, ''), 'socket', ctx).code).toBe('vscode-not-running');
+	});
+
 	it('vscode-not-running: ping network error', () => {
 		expect(diagnose(new TypeError('Failed to fetch'), 'ping', ctx)).toEqual({
 			code: 'vscode-not-running',

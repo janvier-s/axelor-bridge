@@ -39,7 +39,7 @@ type Monaco = {
 /** Answer of the extension's HTTP endpoint (GhostText protocol). */
 export type PingResponse = {ProtocolVersion?: number; WebSocketPort?: number; Axelor?: boolean};
 
-/** A WebSocket that closed before VS Code answered; Task 8 reads `code` (4003 = origin rejected). */
+/** A WebSocket that closed before VS Code answered; `code` 4003 means the origin was rejected. */
 export class SocketClosedError extends Error {
 	constructor(public code: number, public reason: string) {
 		super(`VS Code closed the connection (code ${code}${reason ? `: ${reason}` : ''})`);
@@ -234,7 +234,7 @@ export class Session {
 		});
 	}
 
-	/** Single place where failures become page diagnostics (Task 8 refines the wording per error). */
+	/** Single place where failures become page diagnostics. */
 	protected report(stage: Stage, error: unknown): void {
 		if (stage === 'record') {
 			showDiagnostic(`${errorText(error)} [${stage}]`);

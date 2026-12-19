@@ -266,6 +266,14 @@ suite('session', () => {
 		client.socket.close();
 	});
 
+	test('ping identifies the Axelor bridge and keeps GhostText fields', async () => {
+		const response = await fetch(`http://localhost:${port}/`);
+		const body = await response.json() as Record<string, unknown>;
+		assert.equal(body.Axelor, true);
+		assert.equal(body.ProtocolVersion, 1);
+		assert.equal(body.WebSocketPort, port);
+	});
+
 	test('rejects unknown origin', async () => {
 		const socket = new WebSocket(`ws://localhost:${port}`, {origin: 'https://evil.com'});
 		socket.on('error', () => {/* Expected when the server refuses */});

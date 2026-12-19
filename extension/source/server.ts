@@ -27,6 +27,8 @@ async function pingResponder(_: unknown, response: http.ServerResponse) {
 			ProtocolVersion: 1,
 			// eslint-disable-next-line @typescript-eslint/naming-convention
 			WebSocketPort: getPort(),
+			// eslint-disable-next-line @typescript-eslint/naming-convention
+			Axelor: true,
 		}),
 	);
 }
