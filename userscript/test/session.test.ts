@@ -223,6 +223,35 @@ describe('Session', () => {
 		expect(document.querySelector('[role="dialog"]')).toBeNull();
 	});
 
+	it('save with a late conflict dialog reports a conflict, not ok', async () => {
+		setup();
+		document.querySelector('[data-testid="item:save"] button')!.addEventListener('click', () => {
+			// Someone else's save is already readable before Axelor shows its conflict dialog.
+			record.version = 6;
+			record.xml = `${LONG_TEXT}<!-- theirs -->`;
+			setTimeout(() => {
+				const dialog = document.createElement('div');
+				dialog.setAttribute('role', 'dialog');
+				dialog.dataset.testid = 'dialog:0';
+				dialog.innerHTML = `<h1>Modification concurrente détectée</h1>
+					<div data-testid="footer"><button data-testid="btn-cancel">Annuler</button></div>`;
+				dialog.querySelector('[data-testid="btn-cancel"]')!.addEventListener('click', () => {
+					dialog.remove();
+				});
+				document.body.append(dialog);
+			}, 450);
+		});
+		const socket = await connect();
+		socket.receive({type: 'save'});
+		await waitFor(() => typed(socket, 'saveResult').length === 1);
+		expect(typed(socket, 'saveResult')[0]).toMatchObject({
+			type: 'saveResult',
+			ok: false,
+			error: 'conflict',
+			serverText: `${LONG_TEXT}<!-- theirs -->`,
+		});
+	});
+
 	it('reloadAndApply refreshes, applies the text and replies', async () => {
 		setup();
 		record.version = 7;

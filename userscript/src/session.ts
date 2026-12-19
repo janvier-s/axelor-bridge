@@ -529,6 +529,7 @@ export class Session {
 			const before = this.version;
 			const dialogsBefore = new Set(openDialogs());
 			const started = Date.now();
+			let last: RecordData | undefined;
 			clickToolbar('save');
 			while (Date.now() - started < SAVE_TIMEOUT && !this.stopped) {
 				// eslint-disable-next-line no-await-in-loop
@@ -551,12 +552,20 @@ export class Session {
 
 				// eslint-disable-next-line no-await-in-loop
 				const record = await this.readRecord();
-				const unchanged = record.text === this.currentText();
-				if (record.version > before || (unchanged && Date.now() - started > SAVE_NOOP_AFTER)) {
+				last = record;
+				// A newer version only counts as our save if it holds our text: someone else may have saved
+				// just before us, and Axelor's conflict dialog can show up after that version is readable.
+				const ours = record.text === this.currentText();
+				if (ours && (record.version > before || Date.now() - started > SAVE_NOOP_AFTER)) {
 					this.version = Math.max(this.version, record.version);
 					this.send({type: 'saveResult', ok: true, version: this.version, serverText: record.text});
 					return;
 				}
+			}
+
+			if (last && last.version > before) {
+				this.send({type: 'saveResult', ok: false, error: 'conflict', serverText: last.text, message: 'someone else saved this record'});
+				return;
 			}
 
 			this.send({type: 'saveResult', ok: false, error: 'other', message: 'Axelor did not confirm the save in time'});

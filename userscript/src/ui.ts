@@ -65,8 +65,17 @@ export function showDiagnostic(message: string): HTMLElement {
 	return toast(message, 'error');
 }
 
-/** Adds the overlay button to an editor once; returns the existing one on re-scan. */
-export function addButton(editor: HTMLElement, onClick: () => void): HTMLButtonElement {
+/** True for nodes the bridge adds to the page (buttons, toasts) and anything inside them. */
+export function isBridgeNode(node: Node): boolean {
+	const element = node instanceof Element ? node : node.parentElement;
+	return Boolean(element?.closest(`[${ATTRIBUTE}]`));
+}
+
+/**
+ * Adds the overlay button to an editor once; returns the existing one on re-scan. `onClick` receives the
+ * editor that is in the container at click time (Axelor may have replaced the one seen here).
+ */
+export function addButton(editor: HTMLElement, onClick: (editor: HTMLElement) => void): HTMLButtonElement {
 	const container = editor.parentElement ?? editor;
 	const existing = container.querySelector<HTMLButtonElement>(`:scope > [${ATTRIBUTE}="button"]`);
 	if (existing) {
@@ -81,6 +90,7 @@ export function addButton(editor: HTMLElement, onClick: () => void): HTMLButtonE
 	button.type = 'button';
 	button.setAttribute(ATTRIBUTE, 'button');
 	button.textContent = BUTTON_LABEL;
+	button.dataset.state = 'idle';
 	Object.assign(button.style, {
 		position: 'absolute',
 		top: '4px',
@@ -98,7 +108,11 @@ export function addButton(editor: HTMLElement, onClick: () => void): HTMLButtonE
 	button.addEventListener('click', (event) => {
 		event.preventDefault();
 		event.stopPropagation();
-		onClick();
+		const current = container.querySelector<HTMLElement>(':scope > .monaco-editor[data-uri]')
+			?? container.querySelector<HTMLElement>('.monaco-editor[data-uri]');
+		if (current) {
+			onClick(current);
+		}
 	});
 	container.append(button);
 	return button;
@@ -106,7 +120,12 @@ export function addButton(editor: HTMLElement, onClick: () => void): HTMLButtonE
 
 export type ButtonState = 'idle' | 'connecting' | 'connected';
 
+/** Updates the button only when its state changes, so re-scans cause no DOM mutations. */
 export function setButtonState(button: HTMLButtonElement, state: ButtonState) {
+	if (button.dataset.state === state) {
+		return;
+	}
+
 	button.dataset.state = state;
 	button.textContent = state === 'connected' ? CONNECTED_LABEL : state === 'connecting' ? CONNECTING_LABEL : BUTTON_LABEL;
 	button.disabled = state === 'connecting';
