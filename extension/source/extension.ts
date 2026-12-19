@@ -90,6 +90,7 @@ async function openField(relPath: string, message: TextMessage): Promise<Field> 
 		sockets: new Set(),
 		meta: message.axelor,
 		lastBrowserText: message.text,
+		lastSyncedText: message.text,
 		applying: 0,
 	};
 	documents.set(field.uri, field);
@@ -118,23 +119,28 @@ function editorOf(document: vscode.TextDocument): vscode.TextEditor | undefined 
 	return vscode.window.visibleTextEditors.find((editor) => editor.document === document);
 }
 
-/** Applies browser text to the file. Never empties a non-empty file; snapshots before large removals. */
-async function applyBrowserText(field: Field, text: string, selections: Selection[]) {
-	field.lastBrowserText = text;
+/**
+ * Applies browser text to the file. Never empties a non-empty file; snapshots before large removals.
+ * Returns false when the text was blocked (then `lastBrowserText` keeps its previous non-empty value).
+ */
+async function applyBrowserText(field: Field, text: string, selections: Selection[]): Promise<boolean> {
 	const {document} = field;
 	const current = document.getText();
-	if (current === text) {
-		return;
-	}
-
-	const decision = checkChange(current, text);
-	if (decision !== 'apply') {
-		await snapshot(field, current, 'before-destructive');
-	}
-
+	const decision = current === text ? 'apply' : checkChange(current, text);
 	if (decision === 'block') {
+		await snapshot(field, current, 'before-destructive');
 		console.warn(`Axelor Bridge: ignored empty text from the browser for ${field.relPath}`);
-		return;
+		return false;
+	}
+
+	field.lastBrowserText = text;
+	field.lastSyncedText = text;
+	if (current === text) {
+		return true;
+	}
+
+	if (decision === 'confirm') {
+		await snapshot(field, current, 'before-destructive');
 	}
 
 	const edit = new vscode.WorkspaceEdit();
@@ -152,6 +158,8 @@ async function applyBrowserText(field: Field, text: string, selections: Selectio
 	} finally {
 		field.applying--;
 	}
+
+	return true;
 }
 
 function openConnection(socket: WebSocket) {
@@ -164,7 +172,8 @@ function openConnection(socket: WebSocket) {
 		}
 
 		field.sockets.delete(socket);
-		if (field.sockets.size === 0) {
+		// The entry may already belong to a newer connection for the same file.
+		if (field.sockets.size === 0 && documents.get(field.uri) === field) {
 			documents.delete(field.uri);
 		}
 	});
@@ -180,15 +189,29 @@ function openConnection(socket: WebSocket) {
 			return;
 		}
 
-		field ??= await fieldFor(relPathFor(message), message);
+		if (!field) {
+			const opened = await fieldFor(relPathFor(message), message);
+			if (socket.readyState !== socket.OPEN) {
+				// The browser left while the file was opening: keep the editor, drop the connection.
+				if (opened.sockets.size === 0 && documents.get(opened.uri) === opened) {
+					documents.delete(opened.uri);
+				}
+
+				return;
+			}
+
+			field = opened;
+		}
+
 		field.sockets.add(socket);
 		if (message.axelor) {
 			field.meta = message.axelor;
 		}
 
-		await applyBrowserText(field, message.text, message.selections);
-		// Keep other browser tabs on the same record in sync (last writer wins).
-		sendToBrowser(field.relPath, {text: message.text, selections: message.selections}, socket);
+		if (await applyBrowserText(field, message.text, message.selections)) {
+			// Keep other browser tabs on the same record in sync (last writer wins).
+			sendToBrowser(field.relPath, {text: message.text, selections: message.selections}, socket);
+		}
 	};
 
 	// Listen for incoming messages on the WebSocket
@@ -208,18 +231,22 @@ function mapEditorSelections(document: vscode.TextDocument, selections: readonly
 	}));
 }
 
-/** Sends the document to the browser unless it is our own echo or would wipe the browser's text. */
+/**
+ * Sends the document to the browser unless it is our own echo (including the async selection events
+ * that follow a browser edit), unchanged since the last sync, or would wipe the browser's text.
+ */
 function sendLocalText(field: Field, editor: vscode.TextEditor | undefined) {
 	if (field.applying > 0 || field.document.isClosed) {
 		return;
 	}
 
 	const text = field.document.getText();
-	if (checkChange(field.lastBrowserText, text) === 'block') {
+	if (text === field.lastSyncedText || checkChange(field.lastBrowserText, text) === 'block') {
 		return;
 	}
 
 	const selections = editor ? mapEditorSelections(field.document, editor.selections) : [];
+	field.lastSyncedText = text;
 	sendToBrowser(field.relPath, {text, selections});
 }
 

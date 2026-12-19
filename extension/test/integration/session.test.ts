@@ -103,10 +103,15 @@ function tabsFor(uri: vscode.Uri): vscode.Tab[] {
 
 const emptyTexts = (client: Client) => client.received.filter((message) => message.text === '');
 
+const textsOf = (client: Client) => client.received.filter((message) => typeof message.text === 'string');
+
 suite('session', () => {
+	let extensionId = '';
+
 	suiteSetup(async () => {
 		const extension = vscode.extensions.all.find((ext) => (ext.packageJSON as {name?: string}).name === 'axelor-bridge');
 		assert.ok(extension, 'extension under test is loaded');
+		extensionId = extension.id;
 		await extension.activate();
 		assert.equal(vscode.workspace.getConfiguration('axelorBridge').get('serverPort'), port);
 	});
@@ -209,13 +214,53 @@ suite('session', () => {
 		client.send(textMessage('<action/>', axelor));
 		await waitFor('short text applied', () => editor.document.getText() === '<action/>');
 
-		const storage = join(userData, 'User', 'globalStorage', 'todo-publisher.axelor-bridge');
+		const storage = join(userData, 'User', 'globalStorage', extensionId.toLowerCase());
 		const history = new History(join(storage, 'history'));
 		const relPath = recordRelPath(axelor);
 		// The extension awaits the snapshot before applying the shorter text, so it exists by now.
 		const entries = await history.list(relPath);
 		assert.ok(entries.some((entry) => entry.message.startsWith('before-destructive')), 'before-destructive snapshot');
 		assert.equal(await history.read(relPath, entries[0]!.oid), edited);
+		client.socket.close();
+	});
+
+	test('browser text is never echoed back', async () => {
+		const client = await connect();
+		const axelor = meta();
+		client.send(textMessage('<action>A</action>', axelor));
+		client.send({...textMessage('<action>AB</action>', axelor), selections: [{start: 10, end: 10}]});
+		const editor = await waitFor('editor', () => editorFor(axelor));
+		await waitFor('B applied', () => editor.document.getText() === '<action>AB</action>');
+		await sleep(1000);
+		assert.deepEqual(textsOf(client), [], 'no text echoed to the sender');
+
+		await vscode.window.showTextDocument(editor.document);
+		await editor.edit((builder) => {
+			builder.insert(editor.document.positionAt(0), '<!-- mine -->');
+		});
+		await waitFor('local edit sent', () => textsOf(client).some((message) => message.text === '<!-- mine --><action>AB</action>'));
+		client.socket.close();
+	});
+
+	test('blocked empty browser text keeps the last non-empty browser text', async () => {
+		const client = await connect();
+		const axelor = meta();
+		client.send(textMessage('<action>keep</action>', axelor));
+		const editor = await waitFor('editor', () => editorFor(axelor));
+		await waitFor('text', () => editor.document.getText() === '<action>keep</action>');
+
+		client.send(textMessage('', axelor));
+		await sleep(500);
+		assert.equal(editor.document.getText(), '<action>keep</action>');
+
+		// The browser's last accepted text is still non-empty, so emptying the file locally must not be sent.
+		await vscode.window.showTextDocument(editor.document);
+		await editor.edit((builder) => {
+			builder.delete(new vscode.Range(editor.document.positionAt(0), editor.document.positionAt(editor.document.getText().length)));
+		});
+		await sleep(1000);
+		assert.deepEqual(emptyTexts(client), []);
+		await vscode.commands.executeCommand('workbench.action.files.revert');
 		client.socket.close();
 	});
 

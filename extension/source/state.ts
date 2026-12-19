@@ -14,6 +14,8 @@ export type Field = {
 	meta?: AxelorMeta;
 	/** Last text received from the browser (what the Axelor editor currently holds). */
 	lastBrowserText: string;
+	/** Text both sides last agreed on (received from or sent to the browser); never resent, so no echoes. */
+	lastSyncedText: string;
 	/** > 0 while a browser edit is being applied, so the resulting change events are not echoed. */
 	applying: number;
 };
