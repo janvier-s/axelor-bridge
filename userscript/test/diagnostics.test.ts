@@ -54,19 +54,19 @@ async function closeBeforeReply(code: number) {
 describe('diagnose', () => {
 	it('session: close 4003 before first reply shows origin-rejected with origin', async () => {
 		await closeBeforeReply(4003);
-		expect(toastText()).toContain(`VS Code refused this page. Add ${window.location.origin} to axelorBridge.allowedOrigins.`);
+		expect(toastText()).toContain(`VS Code a refusé cette page. Ajoutez ${window.location.origin} à axelorBridge.allowedOrigins.`);
 	});
 
 	it('session: close 1006 before first reply shows vscode-not-running', async () => {
 		await closeBeforeReply(1006);
-		expect(toastText()).toContain(`VS Code isn't reachable on port ${PORT}.`);
+		expect(toastText()).toContain(`VS Code est injoignable sur le port ${PORT}.`);
 		expect(diagnose(new SocketClosedError(1000, ''), 'socket', ctx).code).toBe('vscode-not-running');
 	});
 
 	it('vscode-not-running: ping network error', () => {
 		expect(diagnose(new TypeError('Failed to fetch'), 'ping', ctx)).toEqual({
 			code: 'vscode-not-running',
-			message: `VS Code isn't reachable on port ${PORT}. Is VS Code open with the Axelor Bridge extension?`,
+			message: `VS Code est injoignable sur le port ${PORT}. VS Code est-il ouvert avec l'extension Axelor Bridge ?`,
 		});
 	});
 
@@ -79,17 +79,17 @@ describe('diagnose', () => {
 				: original(input, init));
 		session = new Session(editorElement(), PORT);
 		await session.start();
-		expect(toastText()).toContain(`Something else answers on port ${PORT} (maybe the official GhostText extension). Disable it or change axelorBridge.serverPort. Then set localStorage['axelorBridge.port'] to the same port on this site.`);
+		expect(toastText()).toContain(`Autre chose répond sur le port ${PORT} (peut-être l'extension officielle GhostText). Désactivez-la ou modifiez axelorBridge.serverPort. Puis définissez localStorage['axelorBridge.port'] sur le même port pour ce site.`);
 		expect(diagnose(new NotBridgeError('x'), 'ping', ctx)).toEqual({
 			code: 'not-axelor-bridge',
-			message: `Something else answers on port ${PORT} (maybe the official GhostText extension). Disable it or change axelorBridge.serverPort. Then set localStorage['axelorBridge.port'] to the same port on this site.`,
+			message: `Autre chose répond sur le port ${PORT} (peut-être l'extension officielle GhostText). Désactivez-la ou modifiez axelorBridge.serverPort. Puis définissez localStorage['axelorBridge.port'] sur le même port pour ce site.`,
 		});
 	});
 
 	it('origin-rejected: socket closed before first reply', () => {
 		expect(diagnose(new SocketClosedError(4003, 'origin'), 'socket', ctx)).toEqual({
 			code: 'origin-rejected',
-			message: 'VS Code refused this page. Add https://erp.example.com to axelorBridge.allowedOrigins.',
+			message: 'VS Code a refusé cette page. Ajoutez https://erp.example.com à axelorBridge.allowedOrigins.',
 		});
 	});
 
@@ -99,17 +99,17 @@ describe('diagnose', () => {
 		vi.stubGlobal('navigator', {permissions: {query: async () => ({state: 'denied'})}});
 		session = new Session(editorElement(), PORT);
 		await session.start();
-		expect(toastText()).toContain('The browser blocked access to VS Code. Allow local network access for this site.');
+		expect(toastText()).toContain("Le navigateur a bloqué l'accès à VS Code. Autorisez l'accès au réseau local pour ce site.");
 	});
 
 	it('monaco-missing: no editor API', async () => {
 		expect(diagnose(new Error('x'), 'monaco', ctx).code).toBe('monaco-missing');
-		expect(diagnose(new Error('x'), 'monaco', ctx).message).toBe('No code editor API found on this page.');
+		expect(diagnose(new Error('x'), 'monaco', ctx).message).toBe("Aucune API d'éditeur de code trouvée sur cette page.");
 		page();
 		delete (window as unknown as {monaco?: unknown}).monaco;
 		session = new Session(editorElement(), PORT);
 		await session.start();
-		expect(toastText()).toContain('No code editor API found on this page.');
+		expect(toastText()).toContain("Aucune API d'éditeur de code trouvée sur cette page.");
 	});
 
 	it('unsupported permission query is ignored (still vscode-not-running)', async () => {
@@ -120,6 +120,6 @@ describe('diagnose', () => {
 		}}});
 		session = new Session(editorElement(), PORT);
 		await session.start();
-		expect(toastText()).toContain(`VS Code isn't reachable on port ${PORT}.`);
+		expect(toastText()).toContain(`VS Code est injoignable sur le port ${PORT}.`);
 	});
 });

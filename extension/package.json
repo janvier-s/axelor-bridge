@@ -2,7 +2,7 @@
   "name": "axelor-bridge",
   "displayName": "Axelor Bridge (GhostText fork)",
   "version": "1.4.1",
-  "description": "Edit Axelor Studio code in VS Code (based on GhostText for VS Code by Federico Brigante)",
+  "description": "Modifier le code d'Axelor Studio dans VS Code (d'après GhostText for VS Code de Federico Brigante)",
   "categories": [
     "Other"
   ],
@@ -24,29 +24,29 @@
     "commands": [
       {
         "command": "axelorBridge.startServer",
-        "title": "Axelor Bridge: Start server",
+        "title": "Axelor Bridge : Démarrer le serveur",
         "enablement": "!axelorBridge.server"
       },
       {
         "command": "axelorBridge.stopServer",
-        "title": "Axelor Bridge: Stop server",
+        "title": "Axelor Bridge : Arrêter le serveur",
         "enablement": "axelorBridge.server"
       },
       {
         "command": "axelorBridge.showHistory",
-        "title": "Axelor Bridge: Show history"
+        "title": "Axelor Bridge : Afficher l'historique"
       },
       {
         "command": "axelorBridge.restoreSnapshot",
-        "title": "Axelor Bridge: Restore snapshot"
+        "title": "Axelor Bridge : Restaurer un instantané"
       },
       {
         "command": "axelorBridge.reloadAndApply",
-        "title": "Axelor Bridge: Reload Axelor form and apply this file"
+        "title": "Axelor Bridge : Recharger le formulaire Axelor et appliquer ce fichier"
       },
       {
         "command": "axelorBridge.disconnect",
-        "title": "Axelor Bridge: Disconnect"
+        "title": "Axelor Bridge : Déconnecter"
       }
     ],
     "configuration": {
@@ -57,7 +57,7 @@
           "default": 4001,
           "minimum": 1024,
           "maximum": 65535,
-          "description": "Port the browser userscript connects to (default: 4001)"
+          "description": "Port auquel le userscript du navigateur se connecte (par défaut : 4001)"
         },
         "axelorBridge.allowedOrigins": {
           "type": "array",
@@ -67,18 +67,18 @@
           "default": [
             "http://localhost:8080"
           ],
-          "description": "Allowed Axelor origins"
+          "description": "Origines Axelor autorisées"
         },
         "axelorBridge.saveToAxelor": {
           "type": "boolean",
           "default": false,
-          "description": "Save to Axelor on file save"
+          "description": "Enregistrer dans Axelor à l'enregistrement du fichier"
         },
         "axelorBridge.pollSeconds": {
           "type": "number",
           "default": 30,
           "minimum": 5,
-          "description": "How often (in seconds) the Axelor page checks whether someone else saved the record"
+          "description": "Fréquence (en secondes) à laquelle la page Axelor vérifie si quelqu'un d'autre a enregistré la fiche"
         }
       }
     }

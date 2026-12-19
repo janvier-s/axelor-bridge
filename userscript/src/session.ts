@@ -111,7 +111,7 @@ export class Session {
 			this.stage = 'monaco';
 			const target = parseHash(window.location.hash);
 			if (!this.info || !target) {
-				throw new Error('Open the record in its form view to edit this field in VS Code.');
+				throw new Error('Ouvrez la fiche dans sa vue formulaire pour modifier ce champ dans VS Code.');
 			}
 
 			this.attach(this.element);
@@ -213,7 +213,7 @@ export class Session {
 
 			socket.onerror = () => {
 				if (!opened) {
-					reject(new Error(`Could not open a WebSocket to ${HOST}:${port}`));
+					reject(new Error(`Impossible d\'ouvrir un WebSocket vers ${HOST}:${port}`));
 				}
 			};
 
@@ -229,7 +229,7 @@ export class Session {
 				}
 
 				if (this.gotReply) {
-					toast('Disconnected from VS Code.');
+					toast('Déconnecté de VS Code.');
 				} else {
 					this.report('socket', error);
 				}
@@ -319,7 +319,7 @@ export class Session {
 		const target = parseHash(window.location.hash);
 		if (target?.id !== this.recordId) {
 			// Another record or view replaced the form: this session is over.
-			toast(`Stopped editing ${this.recordName} in VS Code (the form changed).`);
+			toast(`Modification de ${this.recordName} dans VS Code arrêtée (le formulaire a changé).`);
 			this.stop();
 			return;
 		}
@@ -459,7 +459,7 @@ export class Session {
 			return;
 		}
 
-		if (decision === 'confirm' && !window.confirm(`VS Code sent a version of "${this.field}" that removes more than half of the code. Apply it?`)) {
+		if (decision === 'confirm' && !window.confirm(`VS Code a envoyé une version de « ${this.field} » qui supprime plus de la moitié du code. L\'appliquer ?`)) {
 			this.send({type: 'confirmDeclined'});
 			return;
 		}
@@ -473,7 +473,7 @@ export class Session {
 			}
 
 			if (!(await this.ensureEditable())) {
-				showDiagnostic(`The form is read-only, so the text from VS Code was not applied to "${this.field}". Click Edit in Axelor; the next change from VS Code will be applied.`);
+				showDiagnostic(`Le formulaire est en lecture seule : le texte de VS Code n\'a pas été appliqué à « ${this.field} ». Cliquez sur Modifier dans Axelor ; la prochaine modification de VS Code sera appliquée.`);
 				this.pendingText = undefined;
 				return;
 			}
@@ -593,12 +593,12 @@ export class Session {
 					conflict.querySelector<HTMLElement>(DIALOG_CANCEL)?.click();
 					// eslint-disable-next-line no-await-in-loop
 					const server = await this.readRecord();
-					this.send({type: 'saveResult', ok: false, error: 'conflict', serverText: server.text, message: 'someone else saved this record'});
+					this.send({type: 'saveResult', ok: false, error: 'conflict', serverText: server.text, message: 'quelqu\'un d\'autre a enregistré cette fiche'});
 					return;
 				}
 
 				if (dialogs.length > 0) {
-					this.send({type: 'saveResult', ok: false, error: 'other', message: dialogs[0].textContent?.trim() ?? 'Axelor showed an error'});
+					this.send({type: 'saveResult', ok: false, error: 'other', message: dialogs[0].textContent?.trim() ?? 'Axelor a affiché une erreur'});
 					return;
 				}
 
@@ -616,11 +616,11 @@ export class Session {
 			}
 
 			if (last && last.version > before) {
-				this.send({type: 'saveResult', ok: false, error: 'conflict', serverText: last.text, message: 'someone else saved this record'});
+				this.send({type: 'saveResult', ok: false, error: 'conflict', serverText: last.text, message: 'quelqu\'un d\'autre a enregistré cette fiche'});
 				return;
 			}
 
-			this.send({type: 'saveResult', ok: false, error: 'other', message: 'Axelor did not confirm the save in time'});
+			this.send({type: 'saveResult', ok: false, error: 'other', message: 'Axelor n\'a pas confirmé l\'enregistrement à temps'});
 		} finally {
 			this.saving = false;
 		}
@@ -640,7 +640,7 @@ export class Session {
 		const server = await this.readRecord();
 		const dialogsBefore = new Set(openDialogs());
 		if (!(await clickToolbarAsync('refresh'))) {
-			showDiagnostic('Could not find Axelor\'s Refresh action; reload the record manually.');
+			showDiagnostic('Action Actualiser d\'Axelor introuvable ; rechargez la fiche manuellement.');
 			return;
 		}
 
@@ -676,12 +676,12 @@ export class Session {
 		}
 
 		if (outcome === 'dialog') {
-			showDiagnostic(`Axelor asked "${unexpected?.textContent?.trim().slice(0, 120) ?? ''}" while reloading; answer it, then use Reload & apply again. The text from VS Code was not applied to "${this.field}".`);
+			showDiagnostic(`Axelor a demandé « ${unexpected?.textContent?.trim().slice(0, 120) ?? ''} » pendant le rechargement ; répondez, puis utilisez à nouveau Recharger et appliquer. Le texte de VS Code n\'a pas été appliqué à « ${this.field} ».`);
 			return;
 		}
 
 		if (outcome !== true) {
-			showDiagnostic(`Axelor did not finish reloading the record, so the text from VS Code was not applied to "${this.field}". Reload the record, then use Reload & apply again.`);
+			showDiagnostic(`Axelor n\'a pas fini de recharger la fiche : le texte de VS Code n\'a pas été appliqué à « ${this.field} ». Rechargez la fiche, puis utilisez à nouveau Recharger et appliquer.`);
 			return;
 		}
 
@@ -690,12 +690,12 @@ export class Session {
 		const decision = checkChange(this.currentText(), text);
 		if (decision === 'block') {
 			console.warn('Axelor ↔ VS Code: ignored empty text from VS Code after reload.');
-		} else if (decision === 'confirm' && !window.confirm(`VS Code sent a version of "${this.field}" that removes more than half of the code. Apply it?`)) {
+		} else if (decision === 'confirm' && !window.confirm(`VS Code a envoyé une version de « ${this.field} » qui supprime plus de la moitié du code. L\'appliquer ?`)) {
 			declined = true;
 		} else if (await this.ensureEditable()) {
 			this.model?.setValue(text);
 		} else {
-			showDiagnostic(`The form is read-only, so the text from VS Code was not applied to "${this.field}" after the reload.`);
+			showDiagnostic(`Le formulaire est en lecture seule : le texte de VS Code n\'a pas été appliqué à « ${this.field} » après le rechargement.`);
 		}
 
 		this.send({type: 'reloaded', version: this.version, text: this.currentText()});

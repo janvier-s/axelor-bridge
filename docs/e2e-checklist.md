@@ -1,133 +1,150 @@
-# End-to-end checklist
+# Liste de vérification de bout en bout
 
-Run this on a real Axelor server before relying on the bridge. Use a record whose code you can
-afford to change (locally: MetaAction 6552, `#/ds/action-meta-actions/edit/6552`) and **save its
-current text first**, so you can put it back at the end.
+À exécuter sur un vrai serveur Axelor avant de se fier au bridge. Utilisez une fiche dont vous
+pouvez vous permettre de modifier le code (en local : MetaAction 6552,
+`#/ds/action-meta-actions/edit/6552`) et **enregistrez d'abord son texte actuel**, pour pouvoir le
+remettre à la fin.
 
-## Setup
+## Préparation
 
-1. Build and package (from the repo root):
+1. Compiler et empaqueter (depuis la racine du dépôt) :
    ```sh
    npm install
    npm run build
-   npm run package -w extension     # writes dist/axelor-bridge-<version>.vsix
+   npm run package -w extension     # écrit dist/axelor-bridge-<version>.vsix
    ```
-   The script runs `vsce package --no-dependencies`. The flag is required: the extension is bundled
-   by esbuild, and without it vsce walks the npm workspace and fails
+   Le script lance `vsce package --no-dependencies`. Le drapeau est obligatoire : l'extension est
+   empaquetée par esbuild, et sans lui vsce parcourt le workspace npm et échoue
    (`invalid relative path: extension/../...`).
-2. VS Code: `code --install-extension dist/axelor-bridge-<version>.vsix`. Disable the official
-   GhostText extension, or set `axelorBridge.serverPort` to another port (both default to 4001;
-   if the port is taken, VS Code shows an error naming the port and the setting). The extension
-   listens on `127.0.0.1` only (not on other network interfaces); the page connects to
-   `http://127.0.0.1:<port>`.
-3. Browser: install `userscript/dist/axelor-vscode-bridge.user.js` in Tampermonkey. Add your
-   server's address in Tampermonkey: open the script, **Settings** tab → **User matches** → Add
-   (e.g. `https://erp.example.com/*`); do not edit `@match`, an update of the script would reset
-   it. Add the same origin to the VS Code setting `axelorBridge.allowedOrigins`.
-   **Port:** the page uses 4001 unless the site's `localStorage['axelorBridge.port']` says
-   otherwise. If you changed `axelorBridge.serverPort`, set the same port for each Axelor site in
-   its page console: `localStorage.setItem('axelorBridge.port', '<port>')`, then reload the page
-   (the "Something else answers on port …" diagnostic points here too).
-   Chrome may ask once whether the site may access devices on your local network (Local Network
-   Access) on the first connect: allow it, otherwise the page shows "The browser blocked access to
-   VS Code".
-4. Optional, to make the checks faster: `axelorBridge.pollSeconds` = 5.
-5. Back up the record (another terminal, any REST client):
-   `POST /callback` with `{"username": ..., "password": ...}`, then
-   `GET /ws/rest/com.axelor.meta.db.MetaAction/<id>` with the session cookie and the `X-CSRF-Token`
-   header (value of the `CSRF-TOKEN` cookie). Keep the `xml` value.
+2. VS Code : `code --install-extension dist/axelor-bridge-<version>.vsix`. Désactivez l'extension
+   officielle GhostText, ou définissez `axelorBridge.serverPort` sur un autre port (les deux
+   utilisent 4001 par défaut ; si le port est pris, VS Code affiche une erreur nommant le port et le
+   réglage). L'extension écoute uniquement sur `127.0.0.1` (pas sur les autres interfaces réseau) ;
+   la page se connecte à `http://127.0.0.1:<port>`.
+3. Navigateur : installez `userscript/dist/axelor-vscode-bridge.user.js` dans Tampermonkey. Ajoutez
+   l'adresse de votre serveur dans Tampermonkey : ouvrez le script, onglet **Paramètres** →
+   **Correspondances utilisateur** → Ajouter (par ex. `https://erp.example.com/*`) ; ne modifiez pas
+   `@match`, une mise à jour du script le réinitialiserait. Ajoutez la même origine au réglage VS
+   Code `axelorBridge.allowedOrigins`.
+   **Port :** la page utilise 4001, sauf si `localStorage['axelorBridge.port']` du site indique
+   autre chose. Si vous avez modifié `axelorBridge.serverPort`, définissez le même port pour chaque
+   site Axelor dans la console de sa page : `localStorage.setItem('axelorBridge.port', '<port>')`,
+   puis rechargez la page (le diagnostic « Autre chose répond sur le port … » renvoie aussi ici).
+   Chrome peut demander une fois, à la première connexion, si le site peut accéder aux appareils de
+   votre réseau local (Local Network Access) : autorisez-le, sinon la page affiche « Le navigateur a
+   bloqué l'accès à VS Code ».
+4. Facultatif, pour accélérer les vérifications : `axelorBridge.pollSeconds` = 5.
+5. Sauvegardez la fiche (autre terminal, n'importe quel client REST) :
+   `POST /callback` avec `{"username": ..., "password": ...}`, puis
+   `GET /ws/rest/com.axelor.meta.db.MetaAction/<id>` avec le cookie de session et l'en-tête
+   `X-CSRF-Token` (valeur du cookie `CSRF-TOKEN`). Conservez la valeur `xml`.
 
-## Checklist
+## Liste de vérification
 
-Open the record's form view in Axelor (read mode is fine).
+Ouvrez la vue formulaire de la fiche dans Axelor (le mode lecture convient).
 
-- [ ] **Connect.** Click "Edit in VS Code" under the code editor. The button reads "Connected to VS
-  Code (click to stop)" and VS Code opens `<id>-<name>.xml.xml` with the same text.
-- [ ] **Edit both ways.** Type in VS Code: the Axelor editor follows (a read-only form switches to
-  edit mode by itself). Type in the Axelor editor: the VS Code file follows.
-- [ ] **Cmd+S in VS Code** (with `axelorBridge.saveToAxelor` off): the page stays connected, the
-  Axelor text is unchanged and the record is not saved (version unchanged).
-- [ ] **Close the VS Code tab.** The page shows "Disconnected from VS Code."; the Axelor text and
-  form are untouched.
-- [ ] **Quit VS Code with Cmd+Q** (reconnect first; *verify by hand on the real server*). Same: Axelor untouched, the button returns to "Edit in VS
-  Code".
-- [ ] **Save in Axelor** (toolbar Save) while connected. The record saves, the button still says
-  Connected, typing in VS Code still reaches Axelor, and no second VS Code tab opens. No
-  "someone saved" warning follows (it was your own save). *Verify by hand on the real server*: if
-  your Axelor redraws the code editor after saving, the session must re-attach to the new editor
-  (still Connected, edits still flow) without opening a second VS Code tab.
-- [ ] **Remote change.** From another session (another browser profile, or REST:
-  `POST /ws/rest/<model>/<id>` with `{"data": {"id": <id>, "version": <current>, "xml": "..."}}`),
-  change the code. Within the poll interval VS Code warns "<user> saved this record at <time>" with
-  **Show diff** and **Reload & apply** (*click the notification buttons by hand on the real
-  server*). Show diff opens "(Axelor) ↔ VS Code" with the server text on
-  the left.
-- [ ] **Save to Axelor.** Turn on `axelorBridge.saveToAxelor`, edit in VS Code, Cmd+S. The status
-  bar shows "Saved to Axelor (vN)" and the record version went up by one. Cmd+S with nothing
-  changed (form in edit mode) also answers "Saved" after ~1.5 s, without a new version.
-- [ ] **Stale save.** Make a remote change (previous step), then edit and Cmd+S in VS Code. Axelor's
-  "Modification concurrente détectée" dialog is closed by the bridge, VS Code opens the diff and
-  offers **Reload & apply**. Click it: the status bar says the Axelor form is being reloaded;
-  Axelor refreshes (the bridge confirms "Les modifications en cours
-  seront perdues" by itself, and no other dialog), then shows your VS Code text. **Your VS Code file must still hold your
-  text** (not the server's). Cmd+S again: "Saved to Axelor", version up by one.
-- [ ] **Show history / Restore snapshot.** Command palette → "Axelor Bridge: Show history": a list of
-  snapshots (open, axelor-save, remote-save with versions); picking one opens a diff against the
-  current text. "Axelor Bridge: Restore snapshot": the picked text appears in the VS Code file and,
-  after a refresh, in the Axelor editor. Review it and save (Cmd+S with save-to-Axelor on, or in
-  Axelor): the restored text is saved, not the text you had before.
-- [ ] **Revert in VS Code.** Type in Axelor (the VS Code file becomes unsaved), then in VS Code run
-  "File: Revert File". The Axelor text does not change; VS Code warns "file reverted from disk;
-  Axelor kept its text" and offers **Reload & apply**.
-- [ ] **VS Code stopped.** Quit VS Code (or run "Axelor Bridge: Stop server") and click "Edit in VS
-  Code": the page shows "VS Code isn't reachable on port <port>. Is VS Code open with the Axelor
-  Bridge extension?".
-- [ ] **Line endings** (only if your records use CRLF): with a CRLF record, connect: the form stays
-  in read mode and is not dirty. Edit in VS Code, Cmd+S with save-to-Axelor on: "Saved", not a
-  conflict, and the stored text still has CRLF everywhere.
-- [ ] **Restore** the record's original text and check it byte for byte via REST.
+- [ ] **Connexion.** Cliquez sur « Modifier dans VS Code » sous l'éditeur de code. Le bouton affiche
+  « Connecté à VS Code (cliquer pour arrêter) » et VS Code ouvre `<id>-<nom>.xml.xml` avec le même
+  texte.
+- [ ] **Édition dans les deux sens.** Tapez dans VS Code : l'éditeur Axelor suit (un formulaire en
+  lecture seule passe tout seul en mode édition). Tapez dans l'éditeur Axelor : le fichier VS Code
+  suit.
+- [ ] **Cmd+S dans VS Code** (avec `axelorBridge.saveToAxelor` désactivé) : la page reste connectée,
+  le texte Axelor est inchangé et la fiche n'est pas enregistrée (version inchangée).
+- [ ] **Fermer l'onglet VS Code.** La page affiche « Déconnecté de VS Code. » ; le texte et le
+  formulaire Axelor ne sont pas touchés.
+- [ ] **Quitter VS Code avec Cmd+Q** (reconnectez-vous d'abord ; *à vérifier à la main sur le vrai
+  serveur*). Même résultat : Axelor intact, le bouton redevient « Modifier dans VS Code ».
+- [ ] **Enregistrer dans Axelor** (bouton Enregistrer de la barre d'outils) pendant la connexion. La
+  fiche s'enregistre, le bouton indique toujours « Connecté », la frappe dans VS Code atteint
+  toujours Axelor, et aucun deuxième onglet VS Code ne s'ouvre. Aucun avertissement « a enregistré
+  cette fiche » ne suit (c'était votre propre enregistrement). *À vérifier à la main sur le vrai
+  serveur* : si votre Axelor redessine l'éditeur de code après l'enregistrement, la session doit se
+  rattacher au nouvel éditeur (toujours connecté, les modifications circulent toujours) sans ouvrir
+  de deuxième onglet VS Code.
+- [ ] **Modification distante.** Depuis une autre session (autre profil de navigateur, ou REST :
+  `POST /ws/rest/<model>/<id>` avec `{"data": {"id": <id>, "version": <current>, "xml": "..."}}`),
+  modifiez le code. Dans l'intervalle de sondage, VS Code avertit « <utilisateur> a enregistré cette
+  fiche le <heure> » avec **Afficher le diff** et **Recharger et appliquer** (*cliquez à la main sur
+  les boutons de la notification sur le vrai serveur*). Afficher le diff ouvre « (Axelor) ↔ VS
+  Code » avec le texte du serveur à gauche.
+- [ ] **Enregistrer dans Axelor.** Activez `axelorBridge.saveToAxelor`, modifiez dans VS Code, Cmd+S.
+  La barre d'état affiche « Enregistré dans Axelor (vN) » et la version de la fiche a augmenté de
+  un. Cmd+S sans changement (formulaire en mode édition) répond aussi « Enregistré » après ~1,5 s,
+  sans nouvelle version.
+- [ ] **Enregistrement périmé.** Faites une modification distante (étape précédente), puis modifiez
+  et faites Cmd+S dans VS Code. La boîte de dialogue « Modification concurrente détectée » d'Axelor
+  est fermée par le bridge, VS Code ouvre le diff et propose **Recharger et appliquer**. Cliquez
+  dessus : la barre d'état indique que le formulaire Axelor est en cours de rechargement ; Axelor
+  s'actualise (le bridge confirme tout seul « Les modifications en cours
+  seront perdues », et aucune autre boîte de dialogue), puis affiche votre texte VS Code. **Votre
+  fichier VS Code doit toujours contenir votre texte** (pas celui du serveur). Cmd+S de nouveau :
+  « Enregistré dans Axelor », version en hausse de un.
+- [ ] **Afficher l'historique / Restaurer un instantané.** Palette de commandes → « Axelor Bridge :
+  Afficher l'historique » : une liste d'instantanés (open, axelor-save, remote-save avec versions) ;
+  en choisir un ouvre un diff avec le texte actuel. « Axelor Bridge : Restaurer un instantané » : le
+  texte choisi apparaît dans le fichier VS Code et, après actualisation, dans l'éditeur Axelor.
+  Relisez-le et enregistrez (Cmd+S avec l'enregistrement dans Axelor activé, ou dans Axelor) : le
+  texte restauré est enregistré, pas celui que vous aviez avant.
+- [ ] **Restauration dans VS Code.** Tapez dans Axelor (le fichier VS Code devient non enregistré),
+  puis exécutez dans VS Code « Fichier : Restaurer le fichier ». Le texte Axelor ne change pas ; VS
+  Code avertit « fichier restauré depuis le disque ; Axelor a conservé son texte » et propose
+  **Recharger et appliquer**.
+- [ ] **VS Code arrêté.** Quittez VS Code (ou exécutez « Axelor Bridge : Arrêter le serveur ») et
+  cliquez sur « Modifier dans VS Code » : la page affiche « VS Code est injoignable sur le port
+  <port>. VS Code est-il ouvert avec l'extension Axelor Bridge ? ».
+- [ ] **Fins de ligne** (seulement si vos fiches utilisent CRLF) : avec une fiche CRLF, connectez-vous :
+  le formulaire reste en mode lecture et n'est pas modifié. Modifiez dans VS Code, Cmd+S avec
+  l'enregistrement dans Axelor activé : « Enregistré », pas de conflit, et le texte stocké a toujours
+  des CRLF partout.
+- [ ] **Restaurez** le texte d'origine de la fiche et vérifiez-le octet par octet via REST.
 
-## Results on local AOS 9.1.15 (2026-12-19)
+## Résultats sur AOS 9.1.15 local (2026-12-19)
 
-Run by an agent: isolated VS Code 1.151.1 (`extension/.vscode-test`, throw-away profile, port 4101,
-poll 5 s) driven through `scripts/e2e/` (WorkspaceEdit, `workbench.action.files.save`,
-`closeActiveEditor`, `axelorBridge.*` commands); the built userscript evaluated in Orca's embedded
-browser on `http://localhost:8080` (page port override 4101); clicks and typing in Axelor were real
-browser input; remote changes were REST updates from a second session. Notification buttons in VS
-Code ("Show diff", "Reload & apply") and QuickPick choices were answered by the driver through the
-extension's test `ui` hook instead of a mouse click; the code path after the answer is the real one.
+Exécuté par un agent : VS Code 1.151.1 isolé (`extension/.vscode-test`, profil jetable, port 4101,
+sondage 5 s) piloté via `scripts/e2e/` (WorkspaceEdit, `workbench.action.files.save`,
+`closeActiveEditor`, commandes `axelorBridge.*`) ; le userscript compilé évalué dans le navigateur
+intégré d'Orca sur `http://localhost:8080` (port de la page forcé à 4101) ; les clics et la frappe
+dans Axelor étaient de vraies entrées du navigateur ; les modifications distantes étaient des
+mises à jour REST depuis une seconde session. Les boutons de notification de VS Code (« Afficher le
+diff », « Recharger et appliquer ») et les choix de QuickPick ont été actionnés par le pilote via le
+crochet `ui` de test de l'extension au lieu d'un clic de souris ; le chemin de code après la réponse
+est le vrai.
 
-Three items are approximated and must be **verified by hand on the real server**: quitting VS Code
-with Cmd+Q, clicking the notification and QuickPick buttons, and the re-attach after Axelor redraws
-the editor on save (AOS 9.1.15 does not redraw it, so that code never ran).
+Trois points sont approximés et doivent être **vérifiés à la main sur le vrai serveur** : quitter
+VS Code avec Cmd+Q, cliquer sur les boutons de notification et de QuickPick, et le rattachement après
+que Axelor a redessiné l'éditeur à l'enregistrement (AOS 9.1.15 ne le redessine pas, donc ce code n'a
+jamais tourné).
 
-Fix round 1 (same day, after review): line endings and Restore snapshot fixed (`bf32061`,
-`d342078`); connect with a CRLF record, stale save with Reload & apply, Restore snapshot and save
-were re-run for real (rows marked "re-run").
+Premier tour de corrections (même jour, après relecture) : fins de ligne et Restaurer un instantané
+corrigés (`bf32061`, `d342078`) ; connexion avec une fiche CRLF, enregistrement périmé avec Recharger
+et appliquer, Restaurer un instantané et enregistrement ont été relancés pour de vrai (lignes
+marquées « relancé »).
 
-| Item | Result | Notes |
+| Point | Résultat | Notes |
 | --- | --- | --- |
-| Connect | Pass, after fix | First attempt failed: the ping had no CORS header, so the page's `fetch` was blocked and every connect said "VS Code isn't reachable". Fixed in `583ca95`. |
-| Edit both ways | Pass | VS Code → Axelor switched the read-only form to edit mode; real typing in Monaco reached VS Code. |
-| Cmd+S in VS Code (save-to-Axelor off) | Pass | Connected, Axelor text intact, record version unchanged. |
-| Close VS Code tab | Pass | "Disconnected from VS Code." toast; Axelor text and form untouched. |
-| Quit VS Code | Pass (approximated; verify Cmd+Q by hand) | VS Code exited through the test runner (normal shutdown, not Cmd+Q). Axelor untouched; history survived the restart. |
-| Save in Axelor | Pass (re-attach approximated; verify by hand) | Version bumped, still connected, no second tab, no warning. AOS 9.1.15 kept the same editor element and model on save, so the re-attach code was not exercised. |
-| Remote change via REST | Pass (button click approximated; verify by hand) | Warning after ~5 s ("Admin saved this record at …"); Show diff opened "(Axelor) ↔ VS Code". Diff content not inspected by eye. |
-| Save to Axelor (version bumps) | Pass | v12, v14, … ; no-op save answered ok after 1.6 s with the version unchanged. |
-| Stale save → diff + Reload & apply → save | Pass, after fix (re-run on CRLF) | Conflict dialog detected and closed in < 0.3 s; diff opened. First run lost the VS Code edits: Axelor's Refresh is an edit, not a flush, so the server text was sent to VS Code and later saved. Fixed in `dfe52fa`; re-run kept the local text and saved it (v10). Re-run on a CRLF record after `bf32061`: Reload & apply finished in 1.1 s (was 2 × 5 s), local text kept, saved v20. |
-| Show history / Restore snapshot | Pass (re-run after `d342078`; QuickPick choice approximated) | First run: Axelor got the snapshot but the VS Code file kept the old text (fixed). Re-run: restoring the v17 snapshot put it in the VS Code file and in Axelor; Cmd+S sent no old text and saved the snapshot (v21). |
-| VS Code stopped → diagnostic | Pass | Both after quitting VS Code and after "Stop server". |
-| Connect with a CRLF record | Pass (re-run after `bf32061`) | First run: connecting rewrote every line ending and made the form dirty. Re-run, both with the file already open as LF and with a fresh file: nothing sent back on connect, form stayed in read mode, CRLF kept. |
-| CRLF / no trailing newline save | Pass (re-run) | AOS stores the text exactly (no newline added); edit + Cmd+S from an LF document saved with CRLF everywhere (v17, v20, v21), reported ok, not as a conflict. |
-| Large removal confirm | Pass (extra) | Replacing the text in VS Code asked "removes more than half of the code. Apply it?"; dismissing kept Axelor's text and VS Code warned. |
-| Timing: 400 ms settle, 1.5 s no-op save | Holds | Refresh lands ~0.6 s after the click; settle was enough, also on CRLF records since `bf32061`. |
-| Refresh path (`item:more` → `item:refresh`) | Pass | From edit mode (dirty, confirm dialog accepted) and from read mode. |
-| Record restored | Pass | MetaAction 6552 `xml` equals the original byte for byte (version 15 after the first run, version 22 after fix round 1). |
+| Connexion | Réussi, après correction | Le premier essai a échoué : le ping n'avait pas d'en-tête CORS, donc le `fetch` de la page était bloqué et chaque connexion affichait « VS Code est injoignable ». Corrigé dans `583ca95`. |
+| Édition dans les deux sens | Réussi | VS Code → Axelor a fait passer le formulaire en lecture seule en mode édition ; la vraie frappe dans Monaco a atteint VS Code. |
+| Cmd+S dans VS Code (enregistrement dans Axelor désactivé) | Réussi | Connecté, texte Axelor intact, version de la fiche inchangée. |
+| Fermer l'onglet VS Code | Réussi | Toast « Déconnecté de VS Code. » ; texte et formulaire Axelor intacts. |
+| Quitter VS Code | Réussi (approximé ; vérifier Cmd+Q à la main) | VS Code est sorti via le lanceur de tests (arrêt normal, pas Cmd+Q). Axelor intact ; l'historique a survécu au redémarrage. |
+| Enregistrer dans Axelor | Réussi (rattachement approximé ; vérifier à la main) | Version incrémentée, toujours connecté, pas de deuxième onglet, pas d'avertissement. AOS 9.1.15 a gardé le même élément d'éditeur et le même modèle à l'enregistrement, donc le code de rattachement n'a pas été exercé. |
+| Modification distante via REST | Réussi (clic sur bouton approximé ; vérifier à la main) | Avertissement après ~5 s (« Admin a enregistré cette fiche le … ») ; Afficher le diff a ouvert « (Axelor) ↔ VS Code ». Contenu du diff non inspecté à l'œil. |
+| Enregistrer dans Axelor (la version augmente) | Réussi | v12, v14, … ; l'enregistrement sans changement a répondu ok après 1,6 s avec la version inchangée. |
+| Enregistrement périmé → diff + Recharger et appliquer → enregistrement | Réussi, après correction (relancé sur CRLF) | Boîte de conflit détectée et fermée en moins de 0,3 s ; diff ouvert. Le premier essai a perdu les modifications VS Code : l'Actualiser d'Axelor est une modification, pas un vidage, donc le texte du serveur a été envoyé à VS Code puis enregistré. Corrigé dans `dfe52fa` ; le relancement a gardé le texte local et l'a enregistré (v10). Relancé sur une fiche CRLF après `bf32061` : Recharger et appliquer terminé en 1,1 s (contre 2 × 5 s), texte local conservé, v20 enregistrée. |
+| Afficher l'historique / Restaurer un instantané | Réussi (relancé après `d342078` ; choix du QuickPick approximé) | Premier essai : Axelor a reçu l'instantané mais le fichier VS Code a gardé l'ancien texte (corrigé). Relancement : restaurer l'instantané v17 l'a placé dans le fichier VS Code et dans Axelor ; Cmd+S n'a envoyé aucun ancien texte et a enregistré l'instantané (v21). |
+| VS Code arrêté → diagnostic | Réussi | Après avoir quitté VS Code comme après « Arrêter le serveur ». |
+| Connexion avec une fiche CRLF | Réussi (relancé après `bf32061`) | Premier essai : la connexion a réécrit chaque fin de ligne et rendu le formulaire modifié. Relancement, avec le fichier déjà ouvert en LF et avec un fichier neuf : rien renvoyé à la connexion, formulaire resté en lecture, CRLF conservé. |
+| Enregistrement CRLF / sans saut de ligne final | Réussi (relancé) | AOS stocke le texte tel quel (aucun saut de ligne ajouté) ; modification + Cmd+S depuis un document LF enregistrés avec CRLF partout (v17, v20, v21), signalés ok, pas comme un conflit. |
+| Confirmation de grosse suppression | Réussi (en plus) | Remplacer le texte dans VS Code a demandé « supprime plus de la moitié du code. L'appliquer ? » ; l'écarter a gardé le texte d'Axelor et VS Code a averti. |
+| Délais : stabilisation 400 ms, enregistrement sans changement 1,5 s | Tient | L'actualisation arrive ~0,6 s après le clic ; la stabilisation suffisait, y compris sur les fiches CRLF depuis `bf32061`. |
+| Chemin d'actualisation (`item:more` → `item:refresh`) | Réussi | Depuis le mode édition (modifié, boîte de confirmation acceptée) et depuis le mode lecture. |
+| Fiche restaurée | Réussi | Le `xml` de MetaAction 6552 est identique à l'original octet pour octet (version 15 après le premier essai, version 22 après le premier tour de corrections). |
 
-### Known issues (not fixed)
+### Problèmes connus (non corrigés)
 
-1. **Cmd+S while the form is in read mode** (save-to-Axelor on, nothing changed) shows "save to
-   Axelor failed: the form is in read-only mode".
-2. Mixed line endings in one record are made uniform (CRLF if the text has any CRLF) once the text
-   goes through VS Code.
+1. **Cmd+S pendant que le formulaire est en mode lecture** (enregistrement dans Axelor activé, rien
+   de modifié) affiche « échec de l'enregistrement dans Axelor : le formulaire est en mode lecture
+   seule ».
+2. Les fins de ligne mixtes d'une même fiche sont uniformisées (CRLF si le texte en contient) dès que
+   le texte passe par VS Code.

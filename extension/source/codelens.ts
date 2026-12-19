@@ -13,7 +13,7 @@ class BridgeCodeLensProvider implements vscode.CodeLensProvider {
 
 		const range = new vscode.Range(0, 0, 0, 0);
 		const command: vscode.Command = {
-			title: 'Axelor Bridge connected | Disconnect',
+			title: 'Axelor Bridge connecté | Déconnecter',
 			command: 'axelorBridge.disconnect',
 			arguments: [document.uri.toString()],
 		};

@@ -1,8 +1,8 @@
 /** Page UI: the "Edit in VS Code" button over each editor and toast messages. */
 
-export const BUTTON_LABEL = 'Edit in VS Code';
-export const CONNECTED_LABEL = 'Connected to VS Code (click to stop)';
-export const CONNECTING_LABEL = 'Connecting to VS Code…';
+export const BUTTON_LABEL = 'Modifier dans VS Code';
+export const CONNECTED_LABEL = 'Connecté à VS Code (cliquer pour arrêter)';
+export const CONNECTING_LABEL = 'Connexion à VS Code…';
 
 const ATTRIBUTE = 'data-axelor-bridge';
 
@@ -35,8 +35,8 @@ export function toast(message: string, kind: ToastKind = 'info', timeout = kind 
 	element.setAttribute(ATTRIBUTE, 'toast');
 	element.dataset.kind = kind;
 	element.setAttribute('role', kind === 'error' ? 'alert' : 'status');
-	element.textContent = `Axelor ↔ VS Code: ${message}`;
-	element.title = 'Click to dismiss';
+	element.textContent = `Axelor ↔ VS Code : ${message}`;
+	element.title = 'Cliquer pour fermer';
 	Object.assign(element.style, {
 		padding: '10px 14px',
 		borderRadius: '6px',

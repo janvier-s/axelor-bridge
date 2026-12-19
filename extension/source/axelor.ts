@@ -30,9 +30,9 @@ export const ui: Ui = {
 	},
 };
 
-const showDiffButton = 'Show diff';
-const reloadButton = 'Reload & apply';
-const saveAnywayButton = 'Save';
+const showDiffButton = 'Afficher le diff';
+const reloadButton = 'Recharger et appliquer';
+const saveAnywayButton = 'Enregistrer';
 export const snapshotScheme = 'axelor-bridge-snapshot';
 
 type Deps = {
@@ -96,13 +96,13 @@ function formatTime(iso: string): string {
 /** Sends `reloadAndApply` and tells the user that the Axelor form is reloaded (its unsaved edits are lost). */
 function sendReloadAndApply(field: Field, text: string) {
 	sendToBrowser(field.relPath, {type: 'reloadAndApply', text});
-	ui.setStatusBarMessage('$(sync) Reloading the Axelor form; its unsaved edits are replaced by this file.');
+	ui.setStatusBarMessage('$(sync) Rechargement du formulaire Axelor ; ses modifications non enregistrées sont remplacées par ce fichier.');
 }
 
 /** Asks the browser to reload the record and re-apply `text`; never sends a text that would empty the editor. */
 function reloadAndApply(field: Field, text: string) {
 	if (checkChange(field.lastBrowserText, text) === 'block') {
-		void ui.showErrorMessage('Axelor Bridge: the text is empty; nothing was sent to Axelor.');
+		void ui.showErrorMessage('Axelor Bridge : le texte est vide ; rien n\'a été envoyé à Axelor.');
 		return;
 	}
 
@@ -127,7 +127,7 @@ async function onRemoteVersion(field: Field, message: RemoteVersionMessage) {
 	noteVersion(field, message.version);
 	await snapshot(field, message.serverText, 'remote-save', message.version);
 	// Not awaited: a pending notification must never hold up the next message from the browser.
-	void offerReload(field, `${message.updatedBy} saved this record at ${formatTime(message.updatedOn)}`, showDiffButton)
+	void offerReload(field, `${message.updatedBy} a enregistré cette fiche le ${formatTime(message.updatedOn)}`, showDiffButton)
 		.then(async (choice) => {
 			if (choice === showDiffButton) {
 				await showServerDiff(field, message.serverText);
@@ -139,7 +139,7 @@ async function onSaveResult(field: Field, message: SaveResultMessage) {
 	if (message.ok) {
 		noteVersion(field, message.version);
 		await snapshot(field, message.serverText ?? field.document.getText(), 'axelor-save', message.version);
-		ui.setStatusBarMessage(`$(check) Saved to Axelor${message.version === undefined ? '' : ` (v${message.version})`}`);
+		ui.setStatusBarMessage(`$(check) Enregistré dans Axelor${message.version === undefined ? '' : ` (v${message.version})`}`);
 		return;
 	}
 
@@ -148,12 +148,12 @@ async function onSaveResult(field: Field, message: SaveResultMessage) {
 			await showServerDiff(field, message.serverText);
 		}
 
-		void offerReload(field, 'Axelor Bridge: someone else saved this record. Merge your changes, then reload and apply.');
+		void offerReload(field, 'Axelor Bridge : quelqu\'un d\'autre a enregistré cette fiche. Fusionnez vos modifications, puis rechargez et appliquez.');
 		return;
 	}
 
-	const reason = message.message ?? (message.error === 'readonly' ? 'the record is read-only' : 'unknown error');
-	void ui.showErrorMessage(`Axelor Bridge: save to Axelor failed: ${reason}`);
+	const reason = message.message ?? (message.error === 'readonly' ? 'la fiche est en lecture seule' : 'erreur inconnue');
+	void ui.showErrorMessage(`Axelor Bridge : échec de l\'enregistrement dans Axelor : ${reason}`);
 }
 
 /**
@@ -162,7 +162,7 @@ async function onSaveResult(field: Field, message: SaveResultMessage) {
  */
 export function onReverted(field: Field) {
 	field.lastSyncedText = browserText(field);
-	void offerReload(field, 'Axelor Bridge: file reverted from disk; Axelor kept its text. Use \'Reload & apply\' to push it.');
+	void offerReload(field, 'Axelor Bridge : fichier restauré depuis le disque ; Axelor a conservé son texte. Utilisez « Recharger et appliquer » pour l\'envoyer.');
 }
 
 /** Records a version reported by the browser; the known version never goes backwards. */
@@ -204,7 +204,7 @@ export async function handleTypedMessage(field: Field, message: TypedMessage) {
 			// The browser kept its text: VS Code is no longer in sync with it. Nothing is resent
 			// automatically (that would re-prompt in a loop); the next local edit or save syncs again.
 			field.lastSyncedText = field.lastBrowserText;
-			void offerReload(field, 'Axelor kept its text; this file now differs from the browser. Use \'Reload & apply\' to push it, or edit to continue.');
+			void offerReload(field, 'Axelor a conservé son texte ; ce fichier diffère désormais du navigateur. Utilisez « Recharger et appliquer » pour l\'envoyer, ou modifiez-le pour continuer.');
 			break;
 		}
 
@@ -264,12 +264,12 @@ async function onDidSave(document: vscode.TextDocument) {
 	const text = browserText(field);
 	const decision = checkChange(field.lastBrowserText, text);
 	if (decision === 'block') {
-		void ui.showErrorMessage('Axelor Bridge: the text is empty; it was not saved to Axelor.');
+		void ui.showErrorMessage('Axelor Bridge : le texte est vide ; il n\'a pas été enregistré dans Axelor.');
 		return;
 	}
 
 	if (decision === 'confirm') {
-		const choice = await ui.showModalWarning('This removes more than half of the code. Save to Axelor anyway?', saveAnywayButton);
+		const choice = await ui.showModalWarning('Cela supprime plus de la moitié du code. Enregistrer quand même dans Axelor ?', saveAnywayButton);
 		if (choice !== saveAnywayButton) {
 			return;
 		}
@@ -307,7 +307,7 @@ function activeField(): Field | undefined {
 	const uri = vscode.window.activeTextEditor?.document.uri.toString();
 	const field = uri ? documents.get(uri) : undefined;
 	if (!field) {
-		void ui.showErrorMessage('Axelor Bridge: the active editor is not connected to Axelor.');
+		void ui.showErrorMessage('Axelor Bridge : l\'éditeur actif n\'est pas connecté à Axelor.');
 	}
 
 	return field;
@@ -318,7 +318,7 @@ type EntryItem = vscode.QuickPickItem & {entry: HistoryEntry};
 async function pickSnapshot(field: Field, placeHolder: string): Promise<HistoryEntry | undefined> {
 	const entries = await deps.history.list(field.relPath);
 	if (entries.length === 0) {
-		void ui.showErrorMessage('Axelor Bridge: no history for this record yet.');
+		void ui.showErrorMessage('Axelor Bridge : aucun historique pour cette fiche pour l\'instant.');
 		return undefined;
 	}
 
@@ -349,23 +349,23 @@ async function replaceDocument(field: Field, text: string) {
 
 async function onShowHistory() {
 	const field = activeField();
-	const entry = field && await pickSnapshot(field, 'Pick a snapshot to compare with the current text');
+	const entry = field && await pickSnapshot(field, 'Choisissez un instantané à comparer au texte actuel');
 	if (field && entry) {
 		const left = snapshotUri(field.relPath, new URLSearchParams({oid: entry.oid}).toString());
-		await showDiff(field, left, `${fileName(field)} (${entry.date.toLocaleString()}) ↔ current`);
+		await showDiff(field, left, `${fileName(field)} (${entry.date.toLocaleString()}) ↔ actuel`);
 	}
 }
 
 async function onRestoreSnapshot() {
 	const field = activeField();
-	const entry = field && await pickSnapshot(field, 'Pick a snapshot to send to the Axelor editor');
+	const entry = field && await pickSnapshot(field, 'Choisissez un instantané à envoyer à l\'éditeur Axelor');
 	if (!field || !entry) {
 		return;
 	}
 
 	const text = browserText(field, await deps.history.read(field.relPath, entry.oid));
 	if (checkChange(field.lastBrowserText, text) === 'block') {
-		void ui.showErrorMessage('Axelor Bridge: this snapshot is empty; nothing was sent to Axelor.');
+		void ui.showErrorMessage('Axelor Bridge : cet instantané est vide ; rien n\'a été envoyé à Axelor.');
 		return;
 	}
 

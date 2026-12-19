@@ -80,12 +80,12 @@ function jsonHeaders(): Record<string, string> {
 
 async function readJson(response: Response): Promise<any> {
 	if (!response.ok) {
-		throw new Error(`Axelor answered HTTP ${response.status}`);
+		throw new Error(`Axelor a répondu HTTP ${response.status}`);
 	}
 
 	const body = await response.json();
 	if (body?.status !== 0) {
-		throw new Error(`Axelor error: ${body?.data?.message ?? JSON.stringify(body?.data ?? body)}`);
+		throw new Error(`Erreur Axelor : ${body?.data?.message ?? JSON.stringify(body?.data ?? body)}`);
 	}
 
 	return body;
@@ -108,7 +108,7 @@ export async function resolveModel(action: string): Promise<string> {
 			const body = await readJson(response);
 			const model = body.data?.[0]?.view?.model;
 			if (typeof model !== 'string') {
-				throw new TypeError(`No model found for action ${action}`);
+				throw new TypeError(`Aucun modèle trouvé pour l\'action ${action}`);
 			}
 
 			return model;
@@ -125,7 +125,7 @@ export async function fetchRecord(model: string, id: number, field: string): Pro
 	const body = await readJson(response);
 	const record = body.data?.[0];
 	if (!record) {
-		throw new Error(`Record ${model}/${id} not found`);
+		throw new Error(`Fiche ${model}/${id} introuvable`);
 	}
 
 	const text = record[field];

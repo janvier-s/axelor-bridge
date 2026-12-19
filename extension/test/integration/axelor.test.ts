@@ -75,8 +75,8 @@ suite('axelor', () => {
 		client.send({type: 'remoteVersion', version: 2, updatedBy: 'Alice', updatedOn, serverText: '<action>theirs</action>'});
 
 		const warning = await waitFor('warning', () => calls.find((call) => call.kind === 'warning'));
-		assert.equal(warning.message, `Alice saved this record at ${new Date(updatedOn).toLocaleString()}`);
-		assert.deepEqual(warning.items, ['Show diff', 'Reload & apply']);
+		assert.equal(warning.message, `Alice a enregistré cette fiche le ${new Date(updatedOn).toLocaleString()}`);
+		assert.deepEqual(warning.items, ['Afficher le diff', 'Recharger et appliquer']);
 
 		const history = new History(join(storage, 'history'));
 		const relPath = recordRelPath(axelor);
@@ -144,7 +144,7 @@ suite('axelor', () => {
 		});
 		await vscode.commands.executeCommand('workbench.action.files.save');
 		const modal = await waitFor('modal', () => calls.find((call) => call.kind === 'modal'));
-		assert.equal(modal.message, 'This removes more than half of the code. Save to Axelor anyway?');
+		assert.equal(modal.message, 'Cela supprime plus de la moitié du code. Enregistrer quand même dans Axelor ?');
 		await sleep(500);
 		assert.deepEqual(typed(client, 'save'), [], 'declined modal sends no save');
 		client.socket.close();
@@ -161,7 +161,7 @@ suite('axelor', () => {
 		const left = await vscode.workspace.openTextDocument(diff.original);
 		assert.equal(left.getText(), '<action>server</action>');
 		const warning = await waitFor('reload offer', () => calls.find((call) => call.kind === 'warning'));
-		assert.ok(warning.items.includes('Reload & apply'));
+		assert.ok(warning.items.includes('Recharger et appliquer'));
 		client.socket.close();
 	});
 
@@ -180,7 +180,7 @@ suite('axelor', () => {
 		});
 		await vscode.commands.executeCommand('workbench.action.files.save');
 		const modal = await waitFor('modal against reloaded text', () => calls.find((call) => call.kind === 'modal'));
-		assert.equal(modal.message, 'This removes more than half of the code. Save to Axelor anyway?');
+		assert.equal(modal.message, 'Cela supprime plus de la moitié du code. Enregistrer quand même dans Axelor ?');
 		await sleep(300);
 		assert.deepEqual(typed(client, 'save'), []);
 		client.socket.close();
@@ -224,7 +224,7 @@ suite('axelor', () => {
 
 		client.send({type: 'confirmDeclined'});
 		const warning = await waitFor('declined warning', () => calls.find((call) => call.kind === 'warning'));
-		assert.equal(warning.message, 'Axelor kept its text; this file now differs from the browser. Use \'Reload & apply\' to push it, or edit to continue.');
+		assert.equal(warning.message, 'Axelor a conservé son texte ; ce fichier diffère désormais du navigateur. Utilisez « Recharger et appliquer » pour l\'envoyer, ou modifiez-le pour continuer.');
 		await sleep(500);
 		assert.equal(client.received.length, before, 'nothing is resent automatically');
 
@@ -312,8 +312,8 @@ suite('axelor', () => {
 		await vscode.commands.executeCommand('workbench.action.files.revert');
 		await waitFor('reverted', () => editor.document.getText() === '<action>disk</action>');
 		const warning = await waitFor('revert warning', () => calls.find((call) => call.kind === 'warning'));
-		assert.equal(warning.message, 'Axelor Bridge: file reverted from disk; Axelor kept its text. Use \'Reload & apply\' to push it.');
-		assert.deepEqual(warning.items, ['Reload & apply']);
+		assert.equal(warning.message, 'Axelor Bridge : fichier restauré depuis le disque ; Axelor a conservé son texte. Utilisez « Recharger et appliquer » pour l\'envoyer.');
+		assert.deepEqual(warning.items, ['Recharger et appliquer']);
 		// Selection events after the revert must not send the disk text either.
 		editor.selection = new vscode.Selection(0, 1, 0, 1);
 		await sleep(800);
@@ -368,7 +368,7 @@ suite('axelor', () => {
 
 		await vscode.commands.executeCommand('axelorBridge.reloadAndApply');
 		await waitFor('reloadAndApply', () => typed(client, 'reloadAndApply')[0]);
-		assert.ok(statuses.some((text) => text.includes('Reloading the Axelor form')), statuses.join('|'));
+		assert.ok(statuses.some((text) => text.includes('Rechargement du formulaire Axelor')), statuses.join('|'));
 		client.socket.close();
 	});
 
@@ -400,7 +400,7 @@ suite('axelor', () => {
 		try {
 			await vscode.commands.executeCommand('axelorBridge.startServer');
 			const error = await waitFor('port error', () => calls.find((call) => call.kind === 'error'));
-			assert.equal(error.message, `Axelor Bridge: port ${port} is already in use (maybe by the official GhostText extension). Free it, or change the setting axelorBridge.serverPort (and the page's localStorage['axelorBridge.port']).`);
+			assert.equal(error.message, `Axelor Bridge : le port ${port} est déjà utilisé (peut-être par l'extension officielle GhostText). Libérez-le, ou modifiez le réglage axelorBridge.serverPort (et localStorage['axelorBridge.port'] dans la page).`);
 		} finally {
 			await new Promise((resolve) => {
 				blocker.close(resolve);

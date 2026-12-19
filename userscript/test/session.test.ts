@@ -154,7 +154,7 @@ describe('Session', () => {
 		const socket = await connect();
 		socket.receive({text: `${LONG_TEXT}<!-- vscode -->`, selections: []});
 		await waitFor(() => toastText() !== '');
-		expect(toastText()).toMatch(/read-only/i);
+		expect(toastText()).toMatch(/lecture seule/i);
 		expect(model.getValue()).toBe(LONG_TEXT);
 	});
 

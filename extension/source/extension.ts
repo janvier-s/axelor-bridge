@@ -339,12 +339,12 @@ async function start(subscriptions: Subscriptions) {
 		await startServer(subscriptions, openConnection);
 	} catch (error: unknown) {
 		if (error instanceof Eaddrinuse) {
-			void axelor.ui.showErrorMessage(`Axelor Bridge: port ${error.port} is already in use (maybe by the official GhostText extension). Free it, or change the setting axelorBridge.serverPort (and the page's localStorage['axelorBridge.port']).`);
+			void axelor.ui.showErrorMessage(`Axelor Bridge : le port ${error.port} est déjà utilisé (peut-être par l'extension officielle GhostText). Libérez-le, ou modifiez le réglage axelorBridge.serverPort (et localStorage['axelorBridge.port'] dans la page).`);
 			return;
 		}
 
 		console.error('Axelor Bridge: could not start the server', error);
-		void axelor.ui.showErrorMessage(`Axelor Bridge: could not start the server: ${error instanceof Error ? error.message : String(error)}`);
+		void axelor.ui.showErrorMessage(`Axelor Bridge : impossible de démarrer le serveur : ${error instanceof Error ? error.message : String(error)}`);
 	}
 }
 

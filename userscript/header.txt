@@ -2,7 +2,7 @@
 // @name         Axelor ↔ VS Code bridge
 // @namespace    axelor-vscode-bridge
 // @version      {{version}}
-// @description  Edit Axelor code fields (Monaco editors) in VS Code. Requires the companion VS Code extension "Axelor Bridge (GhostText fork)".
+// @description  Modifier les champs de code Axelor (éditeurs Monaco) dans VS Code. Nécessite l'extension VS Code compagnon "Axelor Bridge (GhostText fork)".
 // @license      MIT
 // @match        http://localhost:8080/*
 // @grant        none
