@@ -21,6 +21,10 @@ export type Field = {
 	browserEol: Eol;
 	/** > 0 while a browser edit is being applied, so the resulting change events are not echoed. */
 	applying: number;
+	/** Set by a revert from disk: the next local send must be confirmed (it would replace the browser's text). */
+	revertedPending?: boolean;
+	/** True while the confirmation modal is open. */
+	confirming?: boolean;
 };
 
 /** The document text with the browser's line endings: what is compared with and sent to the browser. */

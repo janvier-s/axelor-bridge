@@ -312,12 +312,57 @@ suite('axelor', () => {
 		await vscode.commands.executeCommand('workbench.action.files.revert');
 		await waitFor('reverted', () => editor.document.getText() === '<action>disk</action>');
 		const warning = await waitFor('revert warning', () => calls.find((call) => call.kind === 'warning'));
-		assert.equal(warning.message, 'Axelor Bridge : fichier restauré depuis le disque ; Axelor a conservé son texte. Utilisez « Recharger et appliquer » pour l\'envoyer.');
+		assert.equal(warning.message, 'Axelor Bridge : fichier restauré depuis le disque ; le texte du navigateur a été sauvegardé dans l\'historique. La prochaine modification demandera confirmation avant de le remplacer. Utilisez « Recharger et appliquer » pour l\'envoyer volontairement.');
 		assert.deepEqual(warning.items, ['Recharger et appliquer']);
 		// Selection events after the revert must not send the disk text either.
 		editor.selection = new vscode.Selection(0, 1, 0, 1);
 		await sleep(800);
 		assert.deepEqual(client.received.slice(before), [], 'nothing is sent after a revert');
+		client.socket.close();
+	});
+
+	test('after a revert the browser text is snapshotted and the next edit asks before sending', async () => {
+		const longText = `<action>${'browser text '.repeat(40)}</action>`;
+		const {client, editor, axelor} = await open('<action>disk</action>');
+		const relPath = recordRelPath(axelor);
+		await waitFor('config', () => typed(client, 'config').length > 0);
+		client.send(textMessage(longText, axelor));
+		await waitFor('browser text', () => editor.document.getText() === longText);
+		await sleep(300);
+		const before = client.received.length;
+
+		await vscode.window.showTextDocument(editor.document);
+		await vscode.commands.executeCommand('workbench.action.files.revert');
+		await waitFor('reverted', () => editor.document.getText() === '<action>disk</action>');
+		await waitFor('revert warning', () => calls.find((call) => call.kind === 'warning'));
+		await sleep(500);
+		assert.deepEqual(client.received.slice(before), [], 'nothing is sent by the revert');
+		const history = new History(join(storage, 'history'));
+		const entries = await history.list(relPath);
+		const destructive = entries.filter((entry) => entry.message.startsWith('before-destructive'));
+		assert.ok(destructive.length > 0, 'a before-destructive snapshot exists');
+		const texts = await Promise.all(destructive.map(async (entry) => history.read(relPath, entry.oid)));
+		assert.ok(texts.includes(longText), 'the browser text is in the history');
+
+		let answer = 'Annuler';
+		api.ui.showModalWarning = async (message, ...items) => {
+			calls.push({kind: 'modal', message, items});
+			return answer;
+		};
+
+		await editor.edit((builder) => {
+			builder.insert(editor.document.positionAt(0), '<!-- x -->');
+		});
+		const modal = await waitFor('confirmation modal', () => calls.find((call) => call.kind === 'modal'));
+		assert.deepEqual(modal.items, ['Envoyer', 'Annuler']);
+		await sleep(500);
+		assert.deepEqual(client.received.slice(before), [], 'declining sends nothing');
+
+		answer = 'Envoyer';
+		await editor.edit((builder) => {
+			builder.insert(editor.document.positionAt(0), '<!-- y -->');
+		});
+		await waitFor('text sent after confirming', () => client.received.slice(before).some((message) => message.text === '<!-- y --><!-- x --><action>disk</action>'));
 		client.socket.close();
 	});
 

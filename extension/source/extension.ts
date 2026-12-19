@@ -269,6 +269,20 @@ function sendLocalText(field: Field, editor: vscode.TextEditor | undefined) {
 		return;
 	}
 
+	if (field.revertedPending) {
+		if (!field.confirming) {
+			field.confirming = true;
+			void axelor.confirmAfterRevert(field).then((confirmed) => {
+				field.confirming = false;
+				if (confirmed) {
+					sendLocalText(field, editor);
+				}
+			});
+		}
+
+		return;
+	}
+
 	const selections = editor ? mapEditorSelections(field.document, editor.selections) : [];
 	field.lastSyncedText = text;
 	sendToBrowser(field.relPath, {text, selections});

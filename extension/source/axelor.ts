@@ -106,6 +106,7 @@ function reloadAndApply(field: Field, text: string) {
 		return;
 	}
 
+	field.revertedPending = false;
 	sendReloadAndApply(field, text);
 }
 
@@ -162,7 +163,27 @@ async function onSaveResult(field: Field, message: SaveResultMessage) {
  */
 export function onReverted(field: Field) {
 	field.lastSyncedText = browserText(field);
-	void offerReload(field, 'Axelor Bridge : fichier restauré depuis le disque ; Axelor a conservé son texte. Utilisez « Recharger et appliquer » pour l\'envoyer.');
+	field.revertedPending = true;
+	void (async () => {
+		// The browser's text is about to be overwritten by the next edit: keep it first.
+		if (field.lastBrowserText.length > 0) {
+			await snapshot(field, field.lastBrowserText, 'before-destructive');
+		}
+
+		await offerReload(field, 'Axelor Bridge : fichier restauré depuis le disque ; le texte du navigateur a été sauvegardé dans l\'historique. La prochaine modification demandera confirmation avant de le remplacer. Utilisez « Recharger et appliquer » pour l\'envoyer volontairement.');
+	})();
+}
+
+/** Asks before the first send after a revert; true means send. Keeps the pending flag when declined. */
+export async function confirmAfterRevert(field: Field): Promise<boolean> {
+	const sendButton = 'Envoyer';
+	const choice = await ui.showModalWarning('Le fichier a été restauré depuis le disque : envoyer ce texte à Axelor remplacera le texte non enregistré du navigateur. Continuer ?', sendButton, 'Annuler');
+	if (choice === sendButton) {
+		field.revertedPending = false;
+		return true;
+	}
+
+	return false;
 }
 
 /** Records a version reported by the browser; the known version never goes backwards. */
