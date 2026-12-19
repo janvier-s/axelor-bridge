@@ -197,6 +197,52 @@ export function isDiscardChangesDialog(dialog: HTMLElement): boolean {
 	return DISCARD_CHANGES_PATTERN.test(dialog.textContent ?? '');
 }
 
+/** Visible text of a dialog's question (its body), for diagnostics. */
+export function dialogText(dialog: HTMLElement): string {
+	const body = dialog.querySelector('[data-testid="body"]') ?? dialog;
+	return (body.textContent ?? '').replaceAll(/\s+/g, ' ').trim().slice(0, 120);
+}
+
+/**
+ * Like `waitFor`, but `timeout` only counts while the page is visible, and `check` may call `restart()`
+ * after progress. Chrome throttles timers in hidden windows (1 per second, later 1 per minute): every
+ * step of Axelor's Refresh (dialog close, reload) then takes seconds, so a wall-clock timeout fires
+ * while Axelor is still working. `maxWait` bounds the total wall-clock wait anyway.
+ */
+export async function waitForVisible<T>(
+	check: (restart: () => void) => T | undefined, timeout: number, {interval = 50, maxWait = 5 * 60_000} = {},
+): Promise<T | undefined> {
+	const start = Date.now();
+	let remaining = timeout;
+	let last = start;
+	const restart = () => {
+		remaining = timeout;
+		last = Date.now();
+	};
+
+	for (;;) {
+		const value = check(restart);
+		if (value !== undefined) {
+			return value;
+		}
+
+		const now = Date.now();
+		if (document.visibilityState !== 'hidden') {
+			remaining -= now - last;
+		}
+
+		last = now;
+		if (remaining <= 0 || now - start >= maxWait) {
+			return undefined;
+		}
+
+		// eslint-disable-next-line no-await-in-loop
+		await new Promise((resolve) => {
+			setTimeout(resolve, interval);
+		});
+	}
+}
+
 /** Polls `check` until it returns a value or the timeout elapses (then resolves undefined). */
 export async function waitFor<T>(check: () => T | undefined, timeout: number, interval = 50): Promise<T | undefined> {
 	const deadline = Date.now() + timeout;

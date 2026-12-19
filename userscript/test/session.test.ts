@@ -2,7 +2,8 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Session} from '../src/session.js';
 import {
-	editorElement, editorFixture, FakeWebSocket, flush, installFetch, installMonaco, toolbarFixture, waitFor,
+	dialogFrom, DISCARD_DIALOG_EN, DISCARD_DIALOG_FR, editorElement, editorFixture, FakeWebSocket, flush, installFetch, installMonaco,
+	toolbarFixture, waitFor,
 	type FakeModel, type FakeRecord,
 } from './fakes.js';
 
@@ -417,6 +418,96 @@ describe('Session', () => {
 		model.userEdit(`${LONG_TEXT}<!-- typed -->`);
 		await waitFor(() => socket.messages().some((message) => message.text === `${LONG_TEXT}<!-- typed -->`));
 		expect(socket.messages().at(-1).axelor.version).toBe(4);
+	});
+
+	// ---- Reload & apply on a dirty form (user report, MetaAction/6552) ------------------------
+
+	/**
+	 * Refresh on a dirty form as AOS 9.1.15 does it (bundle + live capture): `confirmDirty` shows the
+	 * real dialog; Ok resolves it through `setTimeout(…, 100)`, then Axelor fetches the record and
+	 * edits the Monaco model. `reloadDelay` stands for that chain, which background-window timer
+	 * throttling stretches to seconds. `okWorks: false` leaves the dialog open.
+	 */
+	function axelorRefreshOnDirtyForm(serverText: () => string, {html = DISCARD_DIALOG_FR, showDelay = 0, reloadDelay = 100, okWorks = true} = {}) {
+		onRefresh(() => {
+			setTimeout(() => {
+				const dialog = dialogFrom(html);
+				dialog.querySelector('[data-testid="btn-confirm"]')!.addEventListener('click', () => {
+					if (!okWorks || !dialog.isConnected) {
+						return;
+					}
+
+					setTimeout(() => {
+						dialog.remove();
+					}, 50);
+					setTimeout(() => {
+						model.userEdit(serverText());
+					}, reloadDelay);
+				});
+				document.body.append(dialog);
+			}, showDelay);
+		});
+	}
+
+	let visibility: DocumentVisibilityState = 'visible';
+	const setVisibility = (state: DocumentVisibilityState) => {
+		visibility = state;
+		Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => visibility});
+	};
+
+	afterEach(() => {
+		delete (document as {visibilityState?: unknown}).visibilityState;
+	});
+
+	it('reloadAndApply on a dirty form in a background window waits for the throttled reload, then applies', async () => {
+		// The user's sequence: VS Code typing made the form dirty, another user saved a newer version, then
+		// "Recharger et appliquer" was clicked in VS Code while the Axelor window was hidden behind it.
+		setup();
+		model.setValue(`${LONG_TEXT}<!-- typed in VS Code -->`);
+		record.version = 8;
+		record.xml = `${LONG_TEXT} <!-- their space -->`;
+		axelorRefreshOnDirtyForm(() => record.xml, {reloadDelay: 600});
+		const socket = await connect();
+		setReloadTimeout(200);
+		setVisibility('hidden');
+		socket.receive({type: 'reloadAndApply', text: `${LONG_TEXT}<!-- typed in VS Code -->`});
+		await waitFor(() => typed(socket, 'reloaded').length === 1 || toastText() !== '', 4000);
+		expect(toastText()).toBe('');
+		expect(model.getValue()).toBe(`${LONG_TEXT}<!-- typed in VS Code -->`);
+		expect(typed(socket, 'reloaded')[0]).toEqual({type: 'reloaded', version: 8, text: `${LONG_TEXT}<!-- typed in VS Code -->`});
+		expect(document.querySelector('[role="dialog"]')).toBeNull();
+	});
+
+	it('reloadAndApply on a dirty form restarts its wait once the "changes will be lost" dialog is confirmed', async () => {
+		setup();
+		model.setValue(`${LONG_TEXT}<!-- typed in VS Code -->`);
+		record.version = 8;
+		record.xml = `${LONG_TEXT} <!-- their space -->`;
+		axelorRefreshOnDirtyForm(() => record.xml, {html: DISCARD_DIALOG_EN, showDelay: 200, reloadDelay: 200});
+		const socket = await connect();
+		setReloadTimeout(300);
+		socket.receive({type: 'reloadAndApply', text: `${LONG_TEXT}<!-- mine -->`});
+		await waitFor(() => typed(socket, 'reloaded').length === 1 || toastText() !== '', 4000);
+		expect(toastText()).toBe('');
+		expect(model.getValue()).toBe(`${LONG_TEXT}<!-- mine -->`);
+		expect(typed(socket, 'reloaded')[0].version).toBe(8);
+	});
+
+	it('reloadAndApply names the "changes will be lost" dialog when Axelor leaves it open', async () => {
+		setup();
+		model.setValue(`${LONG_TEXT}<!-- typed in VS Code -->`);
+		record.version = 8;
+		record.xml = `${LONG_TEXT} <!-- their space -->`;
+		axelorRefreshOnDirtyForm(() => record.xml, {okWorks: false});
+		const socket = await connect();
+		setReloadTimeout(200);
+		socket.receive({type: 'reloadAndApply', text: `${LONG_TEXT}<!-- mine -->`});
+		await waitFor(() => toastText() !== '', 4000);
+		expect(toastText()).toContain('Les modifications en cours seront perdues');
+		expect(toastText()).toContain('est restée ouverte');
+		expect(toastText()).not.toContain('n\'a pas fini de recharger');
+		expect(typed(socket, 'reloaded')).toEqual([]);
+		expect(model.getValue()).toBe(`${LONG_TEXT}<!-- typed in VS Code -->`);
 	});
 
 	it('reloadAndApply asks before applying a text that removes more than half of the code', async () => {

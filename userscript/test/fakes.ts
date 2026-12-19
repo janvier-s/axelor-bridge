@@ -177,6 +177,24 @@ export function toolbarFixture(items: string[]) {
 	return bar;
 }
 
+/**
+ * The dialog AOS 9.1.15 shows when Refresh is clicked on a dirty form, captured live (French UI, record
+ * MetaAction/6552, 2026-12-19) with `outerHTML`. Axelor's `dialogs.confirmDirty` → `dialogs.confirm`.
+ */
+export const DISCARD_DIALOG_FR = '<div class="_dialog_1ekl3_1 _show_1ekl3_10 _modal-dialog_j8bqs_5723 _modal-dialog-scrollable_j8bqs_5748" tabindex="-1" role="dialog" aria-modal="true" data-testid="dialog:0"><div class="_modal-content_j8bqs_5752" tabindex="-1" data-testid="content"><div class="_modal-header_j8bqs_5802" data-testid="header"><div class="_d-flex_j8bqs_7649 _l-flex_j8bqs_12342 _l-align-items_j8bqs_12382 _gap-2_j8bqs_8586" style="--l-flex: 1; --l-align-items: center;"><h1 class="_title_fnlys_15 _modal-title_j8bqs_5820 _fs-5_j8bqs_8676">Question</h1></div><button class="_btn-close_j8bqs_5078" tabindex="0" aria-label="Close dialog" data-testid="close"></button></div><div class="_box_fnlys_25 _content_fnlys_19 _modal-body_j8bqs_5757" tabindex="-1" data-testid="body"><div>Les modifications en cours seront perdues. Voulez-vous vraiment continuer ?</div></div><div class="_modal-footer_j8bqs_5831" data-testid="footer"><button class="_btn_j8bqs_2551 _btn-secondary_j8bqs_3166" type="button" data-testid="btn-cancel">Annuler</button><button class="_btn_j8bqs_2551 _btn-primary_j8bqs_3149" type="button" data-testid="btn-confirm">Ok</button></div></div></div>';
+
+/** Same dialog in an English UI: the source message of `dialogs.confirmDirty` in the AOS 9.1.15 bundle. */
+export const DISCARD_DIALOG_EN = DISCARD_DIALOG_FR
+	.replace('Les modifications en cours seront perdues. Voulez-vous vraiment continuer ?', 'Current changes will be lost. Do you really want to proceed?')
+	.replace('>Annuler<', '>Cancel<');
+
+/** Parses one of the captured dialogs into an element (not attached). */
+export function dialogFrom(html: string): HTMLElement {
+	const template = document.createElement('template');
+	template.innerHTML = html;
+	return template.content.firstElementChild as HTMLElement;
+}
+
 export async function flush(times = 5) {
 	for (let i = 0; i < times; i++) {
 		// eslint-disable-next-line no-await-in-loop

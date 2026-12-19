@@ -3,8 +3,8 @@ import {
 } from '../../shared/protocol.js';
 import {checkChange, sameText} from '../../shared/rules.js';
 import {
-	clickToolbar, clickToolbarAsync, DIALOG_CANCEL, DIALOG_CONFIRM, type EditorInfo, editorInfo, fetchRecord,
-	findEditors, isConflictDialog, isDiscardChangesDialog, openDialogs, parseHash, type RecordData, resolveModel, TOOLBAR_ITEM, waitFor,
+	clickToolbar, clickToolbarAsync, DIALOG_CANCEL, DIALOG_CONFIRM, dialogText, type EditorInfo, editorInfo, fetchRecord,
+	findEditors, isConflictDialog, isDiscardChangesDialog, openDialogs, parseHash, type RecordData, resolveModel, TOOLBAR_ITEM, waitFor, waitForVisible,
 } from './axelor.js';
 import {
 	diagnose, LocalNetworkBlockedError, localNetworkDenied, MonacoMissingError, NotBridgeError,
@@ -644,14 +644,25 @@ export class Session {
 			return;
 		}
 
-		// A dirty form asks "changes will be lost?" first; VS Code holds the text, so confirm that one only.
-		// Any other dialog is left to the user.
+		// A dirty form asks "changes will be lost?" first; VS Code holds the text, so confirm that one only
+		// (once: Axelor closes it ~0.4 s later). Any other dialog is left to the user.
+		// The wait only counts visible time: "Recharger et appliquer" is clicked in VS Code, usually with
+		// the Axelor window hidden behind it, where Chrome throttles Axelor's timers (and ours).
 		let unexpected: HTMLElement | undefined;
-		const ready = async () => waitFor<true | 'dialog'>(() => {
+		let leftOpen: HTMLElement | undefined;
+		const confirmed = new WeakSet<HTMLElement>();
+		const ready = async () => waitForVisible<true | 'dialog'>((restart) => {
 			const dialogs = openDialogs().filter((dialog) => !dialogsBefore.has(dialog));
 			const question = dialogs.find((dialog) => isDiscardChangesDialog(dialog) && dialog.querySelector(DIALOG_CONFIRM));
+			leftOpen = question;
 			if (question) {
-				question.querySelector<HTMLElement>(DIALOG_CONFIRM)!.click();
+				if (!confirmed.has(question)) {
+					confirmed.add(question);
+					question.querySelector<HTMLElement>(DIALOG_CONFIRM)!.click();
+					// Axelor only starts reloading now.
+					restart();
+				}
+
 				return undefined;
 			}
 
@@ -677,6 +688,11 @@ export class Session {
 
 		if (outcome === 'dialog') {
 			showDiagnostic(`Axelor a demandé « ${unexpected?.textContent?.trim().slice(0, 120) ?? ''} » pendant le rechargement ; répondez, puis utilisez à nouveau Recharger et appliquer. Le texte de VS Code n\'a pas été appliqué à « ${this.field} ».`);
+			return;
+		}
+
+		if (outcome !== true && leftOpen?.isConnected) {
+			showDiagnostic(`Axelor n\'a pas rechargé la fiche : la question « ${dialogText(leftOpen)} » est restée ouverte. Répondez-y dans Axelor, puis utilisez à nouveau Recharger et appliquer. Le texte de VS Code n\'a pas été appliqué à « ${this.field} ».`);
 			return;
 		}
 

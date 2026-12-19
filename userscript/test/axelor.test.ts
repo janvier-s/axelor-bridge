@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {clickToolbar, editorInfo, fetchRecord, findEditors, parseHash, resolveModel} from '../src/axelor.js';
-import {editorElement, editorFixture, installFetch, toolbarFixture} from './fakes.js';
+import {
+	clickToolbar, DIALOG_CONFIRM, editorInfo, fetchRecord, findEditors, isConflictDialog, isDiscardChangesDialog, openDialogs, parseHash,
+	resolveModel,
+} from '../src/axelor.js';
+import {
+	dialogFrom, DISCARD_DIALOG_EN, DISCARD_DIALOG_FR, editorElement, editorFixture, installFetch, toolbarFixture,
+} from './fakes.js';
 
 afterEach(() => {
 	document.body.innerHTML = '';
@@ -43,6 +48,27 @@ describe('clickToolbar', () => {
 		expect(clickToolbar('save')).toBe(true);
 		expect(clickToolbar('edit')).toBe(false);
 		expect(clicks).toEqual(['item:save']);
+	});
+});
+
+describe('dialogs', () => {
+	it('recognises the real "changes will be lost" dialog captured on AOS 9.1.15 (French and English)', () => {
+		for (const html of [DISCARD_DIALOG_FR, DISCARD_DIALOG_EN]) {
+			document.body.append(dialogFrom(html));
+			const [dialog] = openDialogs();
+			expect(isDiscardChangesDialog(dialog)).toBe(true);
+			expect(isConflictDialog(dialog)).toBe(false);
+			expect(dialog.querySelector(DIALOG_CONFIRM)?.textContent).toBe('Ok');
+			document.body.innerHTML = '';
+		}
+	});
+
+	it('does not take other Axelor questions for the "changes will be lost" dialog', () => {
+		for (const text of ['Current changes will be saved. Do you want to proceed?', 'Voulez-vous vraiment supprimer cet enregistrement ?', 'Modification concurrente détectée']) {
+			document.body.append(dialogFrom(DISCARD_DIALOG_FR.replace('Les modifications en cours seront perdues. Voulez-vous vraiment continuer ?', text)));
+			expect(isDiscardChangesDialog(openDialogs()[0])).toBe(false);
+			document.body.innerHTML = '';
+		}
 	});
 });
 
