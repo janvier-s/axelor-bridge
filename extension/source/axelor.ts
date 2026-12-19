@@ -298,6 +298,23 @@ async function pickSnapshot(field: Field, placeHolder: string): Promise<HistoryE
 	return (await ui.showQuickPick(items, {placeHolder}))?.entry;
 }
 
+/** Replaces the whole document without echoing the change to the browser. */
+async function replaceDocument(field: Field, text: string) {
+	const {document} = field;
+	if (browserText(field) === text) {
+		return;
+	}
+
+	const edit = new vscode.WorkspaceEdit();
+	edit.replace(document.uri, new vscode.Range(0, 0, document.lineCount, 0), text);
+	field.applying++;
+	try {
+		await vscode.workspace.applyEdit(edit);
+	} finally {
+		field.applying--;
+	}
+}
+
 async function onShowHistory() {
 	const field = activeField();
 	const entry = field && await pickSnapshot(field, 'Pick a snapshot to compare with the current text');
@@ -323,6 +340,10 @@ async function onRestoreSnapshot() {
 	// Keep the current text too, so restoring never loses local work.
 	await snapshot(field, field.document.getText(), 'before-destructive');
 	await snapshot(field, text, 'restore');
+	// The file shows the restored text too, so the next edit or save never sends the old text back.
+	await replaceDocument(field, text);
+	field.lastBrowserText = text;
+	field.lastSyncedText = text;
 	sendToBrowser(field.relPath, {type: 'reloadAndApply', text});
 }
 

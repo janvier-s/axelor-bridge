@@ -234,8 +234,27 @@ suite('axelor', () => {
 		client.socket.close();
 	});
 
+	/** The `open` snapshot is written in the background; wait for it before picking it. */
+	async function waitForOpenSnapshot(axelor: ReturnType<typeof meta>) {
+		const history = new History(join(storage, 'history'));
+		const relPath = recordRelPath(axelor);
+		const end = Date.now() + 10_000;
+		while (Date.now() < end) {
+			// eslint-disable-next-line no-await-in-loop
+			if ((await history.list(relPath)).some((entry) => entry.message.startsWith('open'))) {
+				return;
+			}
+
+			// eslint-disable-next-line no-await-in-loop
+			await sleep(50);
+		}
+
+		throw new Error('Timed out waiting for the open snapshot');
+	}
+
 	test('restore sends reloadAndApply with snapshot text', async () => {
-		const {client, editor} = await open('<action>snapshot</action>');
+		const {client, editor, axelor} = await open('<action>snapshot</action>');
+		await waitForOpenSnapshot(axelor);
 		await editor.edit((builder) => {
 			builder.insert(editor.document.positionAt(0), '<!-- later -->');
 		});
@@ -243,6 +262,30 @@ suite('axelor', () => {
 		await vscode.commands.executeCommand('axelorBridge.restoreSnapshot');
 		const message = await waitFor('reloadAndApply', () => typed(client, 'reloadAndApply')[0]);
 		assert.equal(message.text, '<action>snapshot</action>');
+		client.socket.close();
+	});
+
+	test('restore puts the snapshot in the file; the next save does not send the old text back', async () => {
+		const {client, editor, axelor} = await open('<action>restore me</action>');
+		await waitForOpenSnapshot(axelor);
+		await editor.edit((builder) => {
+			builder.insert(editor.document.positionAt(0), '<!-- old -->');
+		});
+		await waitFor('edit sent', () => client.received.some((message) => message.text === '<!-- old --><action>restore me</action>'));
+		await setSaveToAxelor(true);
+		await waitFor('config pushed', () => typed(client, 'config').some((message) => message.saveToAxelor === true));
+
+		api.ui.showQuickPick = async (items) => items.find((item) => item.label.startsWith('open'));
+		await vscode.commands.executeCommand('axelorBridge.restoreSnapshot');
+		await waitFor('reloadAndApply', () => typed(client, 'reloadAndApply')[0]);
+		assert.equal(editor.document.getText(), '<action>restore me</action>');
+
+		const before = client.received.length;
+		await vscode.window.showTextDocument(editor.document);
+		await vscode.commands.executeCommand('workbench.action.files.save');
+		await waitFor('save sent', () => typed(client, 'save').length === 1);
+		const texts = client.received.slice(before).filter((message) => typeof message.text === 'string' && !message.type);
+		assert.deepEqual(texts, [], 'the old text is not sent back');
 		client.socket.close();
 	});
 });
