@@ -1,11 +1,9 @@
 {
-	"extends": "@sindresorhus/tsconfig",
+	"extends": "../tsconfig.base.json",
 	"compilerOptions": {
-		"module": "CommonJS",
+		"module": "ESNext",
 		"rootDir": "source",
-		"outDir": "distribution",
-		"sourceMap": true,
-		"esModuleInterop": true,
-		"noEmitOnError": false
+		"types": ["node"]
 	},
+	"include": ["source"]
 }

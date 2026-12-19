@@ -1,12 +1,12 @@
 import * as http from 'node:http';
 import * as vscode from 'vscode';
-import {type WebSocket, Server} from 'ws';
+import {type WebSocket, WebSocketServer} from 'ws';
 import {type Subscriptions} from './vscode.js';
 
 let server: http.Server | undefined;
 
 function getPort() {
-	return vscode.workspace.getConfiguration('ghostText').get('serverPort', 4001);
+	return vscode.workspace.getConfiguration('axelorBridge').get('serverPort', 4001);
 }
 
 async function pingResponder(_: unknown, response: http.ServerResponse) {
@@ -50,11 +50,11 @@ export async function startServer(
 	server = http.createServer(pingResponder);
 
 	await listen(server);
-	const ws = new Server({server});
+	const ws = new WebSocketServer({server});
 	ws.on('connection', onConnection);
 	console.log('GhostText: Server started');
 
-	void vscode.commands.executeCommand('setContext', 'ghostText.server', true);
+	void vscode.commands.executeCommand('setContext', 'axelorBridge.server', true);
 	subscriptions.push({
 		dispose() {
 			server?.close();
@@ -67,5 +67,5 @@ export function stopServer(): void {
 	server = undefined;
 	console.log('GhostText: Server stopped');
 
-	void vscode.commands.executeCommand('setContext', 'ghostText.server', false);
+	void vscode.commands.executeCommand('setContext', 'axelorBridge.server', false);
 }

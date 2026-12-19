@@ -112,7 +112,7 @@ function openConnection(socket: WebSocket, request: IncomingMessage) {
 function getFileExtension(): string {
 	// Use || to set the default or else an empty field will override it
 	// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-	return vscode.workspace.getConfiguration('ghostText').get('fileExtension') || 'ghosttext';
+	return vscode.workspace.getConfiguration('axelorBridge').get('fileExtension') || 'ghosttext';
 }
 
 function mapEditorSelections(
@@ -153,7 +153,7 @@ async function onLocalSelection(event: vscode.TextEditorSelectionChangeEvent) {
 }
 
 async function onConfigurationChange(event: vscode.ConfigurationChangeEvent) {
-	if (event.affectsConfiguration('ghostText.serverPort')) {
+	if (event.affectsConfiguration('axelorBridge.serverPort')) {
 		await startServer(context.subscriptions, openConnection);
 	}
 }
@@ -184,10 +184,10 @@ function registerListeners(subscriptions: Subscriptions) {
 	vscode.workspace.onDidCloseTextDocument(onDocumentClose, ...setup);
 	vscode.window.onDidChangeTextEditorSelection(onLocalSelection, ...setup);
 	vscode.workspace.onDidChangeTextDocument(onLocalEdit, ...setup);
-	registerCommand('ghostText.disconnect', onDisconnectCommand, subscriptions);
-	registerCommand('ghostText.stopServer', stopServer, subscriptions);
+	registerCommand('axelorBridge.disconnect', onDisconnectCommand, subscriptions);
+	registerCommand('axelorBridge.stopServer', stopServer, subscriptions);
 	registerCommand(
-		'ghostText.startServer',
+		'axelorBridge.startServer',
 		async () => {
 			await startServer(subscriptions, openConnection);
 		},

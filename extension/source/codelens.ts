@@ -14,7 +14,7 @@ class GhostTextCodeLensProvider implements vscode.CodeLensProvider {
 		const range = new vscode.Range(0, 0, 0, 0);
 		const command: vscode.Command = {
 			title: '👻 🌕 GhostText connected | Disconnect',
-			command: 'ghostText.disconnect',
+			command: 'axelorBridge.disconnect',
 			arguments: [document.uri.toString()],
 		};
 		return [new vscode.CodeLens(range, command)];
