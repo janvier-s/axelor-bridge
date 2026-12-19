@@ -1,5 +1,6 @@
 // End-to-end driver: runs inside an isolated VS Code extension host (see launch.mjs) and exposes a
-// small HTTP control API on 127.0.0.1:$E2E_CONTROL_PORT so a human or agent can perform VS Code
+// small HTTP control API on 127.0.0.1:$E2E_CONTROL_PORT (loopback only; requests with an Origin
+// header, i.e. from any web page, are refused) so a human or agent can perform VS Code
 // actions (edit, Cmd+S, close tab, commands, settings) while watching the Axelor page in a browser.
 //
 //   curl -s localhost:4199 -d '{"op":"tabs"}'
@@ -110,6 +111,13 @@ exports.run = async function run() {
 
 	await new Promise((resolve) => {
 		const server = http.createServer((req, res) => {
+			// Only local tools (curl, node) may drive VS Code: browsers always send Origin, so refuse it.
+			if (req.headers.origin !== undefined) {
+				res.statusCode = 403;
+				res.end('{"ok":false,"error":"requests with an Origin header are refused"}\n');
+				return;
+			}
+
 			let body = '';
 			req.on('data', (c) => { body += c; });
 			req.on('end', async () => {

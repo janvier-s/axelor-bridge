@@ -17,7 +17,8 @@
     "test:unit": "vitest run --dir source",
     "test:integration": "node test/run-integration.mjs",
     "lint": "tsc --noEmit -p .",
-    "vscode:prepublish": "npm run build"
+    "vscode:prepublish": "npm run build",
+    "package": "npx --yes @vscode/vsce package --no-dependencies -o ../dist/"
   },
   "contributes": {
     "title": "Axelor Bridge",
