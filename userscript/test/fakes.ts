@@ -120,7 +120,7 @@ export function installFetch(port: number, record: FakeRecord) {
 	const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
 		const url = String(input);
 		const json = (body: unknown) => new Response(JSON.stringify(body), {status: 200, headers: {'Content-Type': 'application/json'}});
-		if (url === `http://localhost:${port}/`) {
+		if (url === `http://127.0.0.1:${port}/`) {
 			return json({ProtocolVersion: 1, WebSocketPort: port, Axelor: true});
 		}
 

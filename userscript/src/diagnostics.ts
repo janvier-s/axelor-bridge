@@ -46,7 +46,7 @@ export function diagnose(
 	if (error instanceof NotBridgeError || error instanceof SyntaxError) {
 		return {
 			code: 'not-axelor-bridge',
-			message: `Something else answers on port ${port} (maybe the official GhostText extension). Disable it or change axelorBridge.serverPort.`,
+			message: `Something else answers on port ${port} (maybe the official GhostText extension). Disable it or change axelorBridge.serverPort. Then set localStorage['axelorBridge.port'] to the same port on this site.`,
 		};
 	}
 

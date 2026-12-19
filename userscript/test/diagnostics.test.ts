@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {diagnose} from '../src/diagnostics.js';
+import {diagnose, NotBridgeError} from '../src/diagnostics.js';
 import {SocketClosedError, Session} from '../src/session.js';
 import {editorElement, editorFixture, FakeWebSocket, installFetch, installMonaco, toolbarFixture, waitFor} from './fakes.js';
 
@@ -33,7 +33,7 @@ function page() {
 function pingFails() {
 	const original = globalThis.fetch;
 	vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
-		if (String(input) === `http://localhost:${PORT}/`) {
+		if (String(input) === `http://127.0.0.1:${PORT}/`) {
 			throw new TypeError('Failed to fetch');
 		}
 
@@ -74,12 +74,16 @@ describe('diagnose', () => {
 		page();
 		const original = globalThis.fetch;
 		vi.stubGlobal('fetch', async (input: string, init?: RequestInit) =>
-			String(input) === `http://localhost:${PORT}/`
+			String(input) === `http://127.0.0.1:${PORT}/`
 				? new Response(JSON.stringify({ProtocolVersion: 1, WebSocketPort: PORT}))
 				: original(input, init));
 		session = new Session(editorElement(), PORT);
 		await session.start();
-		expect(toastText()).toContain(`Something else answers on port ${PORT} (maybe the official GhostText extension). Disable it or change axelorBridge.serverPort.`);
+		expect(toastText()).toContain(`Something else answers on port ${PORT} (maybe the official GhostText extension). Disable it or change axelorBridge.serverPort. Then set localStorage['axelorBridge.port'] to the same port on this site.`);
+		expect(diagnose(new NotBridgeError('x'), 'ping', ctx)).toEqual({
+			code: 'not-axelor-bridge',
+			message: `Something else answers on port ${PORT} (maybe the official GhostText extension). Disable it or change axelorBridge.serverPort. Then set localStorage['axelorBridge.port'] to the same port on this site.`,
+		});
 	});
 
 	it('origin-rejected: socket closed before first reply', () => {

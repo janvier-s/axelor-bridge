@@ -4,7 +4,7 @@ import {
 import {checkChange, sameText} from '../../shared/rules.js';
 import {
 	clickToolbar, clickToolbarAsync, DIALOG_CANCEL, DIALOG_CONFIRM, type EditorInfo, editorInfo, fetchRecord,
-	findEditors, isConflictDialog, openDialogs, parseHash, type RecordData, resolveModel, TOOLBAR_ITEM, waitFor,
+	findEditors, isConflictDialog, isDiscardChangesDialog, openDialogs, parseHash, type RecordData, resolveModel, TOOLBAR_ITEM, waitFor,
 } from './axelor.js';
 import {
 	diagnose, LocalNetworkBlockedError, localNetworkDenied, MonacoMissingError, NotBridgeError,
@@ -12,7 +12,7 @@ import {
 import {showDiagnostic, toast} from './ui.js';
 
 /**
- * Where a session failed. Task 8 maps (stage, error) to a precise diagnostic in `report()`:
+ * Where a session failed. `report()` maps (stage, error) to a precise diagnostic:
  * `monaco` (no editor API/model), `record` (Axelor REST), `ping` (HTTP to VS Code),
  * `socket` (WebSocket refused/closed before VS Code's first reply).
  */
@@ -54,6 +54,8 @@ const SAVE_POLL_MS = 100;
 const SAVE_NOOP_AFTER = 1500;
 const RELOAD_TIMEOUT = 5000;
 const RELOAD_SETTLE_MS = 400;
+/** The extension only listens on the IPv4 loopback address. */
+const HOST = '127.0.0.1';
 
 const sleep = async (ms: number) => new Promise((resolve) => {
 	setTimeout(resolve, ms);
@@ -95,6 +97,8 @@ export class Session {
 	/** Latest VS Code text waiting for the form to become editable. */
 	private pendingText: string | undefined;
 	private queue: Promise<void> = Promise.resolve();
+	/** How long reloadAndApply waits for Axelor to show the server text (tests shorten it). */
+	protected reloadTimeout = RELOAD_TIMEOUT;
 
 	constructor(private element: HTMLElement, private readonly port: number) {
 		this.info = editorInfo(element);
@@ -167,7 +171,7 @@ export class Session {
 	private async ping(): Promise<PingResponse> {
 		let response: Response;
 		try {
-			response = await fetch(`http://localhost:${this.port}/`);
+			response = await fetch(`http://${HOST}:${this.port}/`);
 		} catch (error) {
 			throw (await localNetworkDenied()) ? new LocalNetworkBlockedError(errorText(error)) : error;
 		}
@@ -193,7 +197,7 @@ export class Session {
 	/** Opens the socket and sends the first text message; resolves once it is sent. */
 	private async connect(port: number): Promise<void> {
 		return new Promise((resolve, reject) => {
-			const socket = new WebSocket(`ws://localhost:${port}`);
+			const socket = new WebSocket(`ws://${HOST}:${port}`);
 			this.socket = socket;
 			let opened = false;
 			socket.onopen = () => {
@@ -209,7 +213,7 @@ export class Session {
 
 			socket.onerror = () => {
 				if (!opened) {
-					reject(new Error(`Could not open a WebSocket to localhost:${port}`));
+					reject(new Error(`Could not open a WebSocket to ${HOST}:${port}`));
 				}
 			};
 
@@ -322,7 +326,12 @@ export class Session {
 
 		const replacement = findEditors(document).find((element) => editorInfo(element)?.field === this.field);
 		if (replacement && this.attach(replacement) && this.pendingText !== undefined) {
-			void this.applyIncoming(this.pendingText);
+			// Queued like every incoming text; by then the in-flight apply has usually used the text already.
+			this.enqueue(async () => {
+				if (this.pendingText !== undefined) {
+					await this.applyIncoming(this.pendingText);
+				}
+			});
 		}
 	}
 
@@ -387,7 +396,9 @@ export class Session {
 		}
 
 		if (!('type' in message)) {
-			void this.applyIncoming(message.text);
+			// Queued with `save`/`reloadAndApply`, so a save never overtakes a text still being applied.
+			const {text} = message;
+			this.enqueue(async () => this.applyIncoming(text));
 			return;
 		}
 
@@ -397,6 +408,7 @@ export class Session {
 	private handleTyped(message: VsCodeMessage) {
 		switch (message.type) {
 			case 'config': {
+				// `saveToAxelor` is informational here: the extension decides whether to send `save`.
 				this.pollSeconds = message.pollSeconds;
 				if (this.state === 'connected') {
 					this.restartPolling();
@@ -466,6 +478,11 @@ export class Session {
 				return;
 			}
 
+			if (this.pendingText === undefined) {
+				// A re-attach while switching to edit mode already applied the text.
+				return;
+			}
+
 			text = this.pendingText;
 		}
 
@@ -525,8 +542,10 @@ export class Session {
 			}
 
 			this.version = record.version;
-			if (record.text === this.currentText()) {
-				// Saved from this page (or with identical text): nothing to warn about.
+			if (sameText(record.text, this.currentText())) {
+				// Saved in this Axelor form (or with identical text): report it like a save from VS Code, so
+				// VS Code learns the version and snapshots the saved text.
+				this.send({type: 'saveResult', ok: true, version: record.version, serverText: record.text});
 				return;
 			}
 
@@ -588,7 +607,7 @@ export class Session {
 				last = record;
 				// A newer version only counts as our save if it holds our text: someone else may have saved
 				// just before us, and Axelor's conflict dialog can show up after that version is readable.
-				const ours = record.text === this.currentText();
+				const ours = sameText(record.text, this.currentText());
 				if (ours && (record.version > before || Date.now() - started > SAVE_NOOP_AFTER)) {
 					this.version = Math.max(this.version, record.version);
 					this.send({type: 'saveResult', ok: true, version: this.version, serverText: record.text});
@@ -619,34 +638,60 @@ export class Session {
 
 	private async reloadAndApplyNow(text: string): Promise<void> {
 		const server = await this.readRecord();
+		const dialogsBefore = new Set(openDialogs());
 		if (!(await clickToolbarAsync('refresh'))) {
 			showDiagnostic('Could not find Axelor\'s Refresh action; reload the record manually.');
 			return;
 		}
 
-		// A dirty form asks "changes will be lost?" first; VS Code holds the text, so confirm.
-		const ready = async () => waitFor(() => {
-			const question = openDialogs().find((dialog) => !isConflictDialog(dialog) && dialog.querySelector(DIALOG_CONFIRM));
+		// A dirty form asks "changes will be lost?" first; VS Code holds the text, so confirm that one only.
+		// Any other dialog is left to the user.
+		let unexpected: HTMLElement | undefined;
+		const ready = async () => waitFor<true | 'dialog'>(() => {
+			const dialogs = openDialogs().filter((dialog) => !dialogsBefore.has(dialog));
+			const question = dialogs.find((dialog) => isDiscardChangesDialog(dialog) && dialog.querySelector(DIALOG_CONFIRM));
 			if (question) {
 				question.querySelector<HTMLElement>(DIALOG_CONFIRM)!.click();
 				return undefined;
 			}
 
+			unexpected = dialogs.find((dialog) => !isDiscardChangesDialog(dialog));
+			if (unexpected) {
+				return 'dialog';
+			}
+
 			this.reattachIfNeeded();
 			// Monaco keeps the model's line endings when Axelor reloads, so compare without them.
 			return sameText(this.currentText(), server.text) ? true : undefined;
-		}, RELOAD_TIMEOUT);
-		await ready();
-		// Let a late re-render land before writing on top of it.
-		await sleep(RELOAD_SETTLE_MS);
-		await ready();
+		}, this.reloadTimeout);
+		let outcome = await ready();
+		if (outcome === true) {
+			// Let a late re-render land before writing on top of it.
+			await sleep(RELOAD_SETTLE_MS);
+			outcome = await ready();
+		}
+
 		if (this.stopped) {
 			return;
 		}
 
+		if (outcome === 'dialog') {
+			showDiagnostic(`Axelor asked "${unexpected?.textContent?.trim().slice(0, 120) ?? ''}" while reloading; answer it, then use Reload & apply again. The text from VS Code was not applied to "${this.field}".`);
+			return;
+		}
+
+		if (outcome !== true) {
+			showDiagnostic(`Axelor did not finish reloading the record, so the text from VS Code was not applied to "${this.field}". Reload the record, then use Reload & apply again.`);
+			return;
+		}
+
 		this.version = Math.max(this.version, server.version);
-		if (checkChange(this.currentText(), text) === 'block') {
+		let declined = false;
+		const decision = checkChange(this.currentText(), text);
+		if (decision === 'block') {
 			console.warn('Axelor ↔ VS Code: ignored empty text from VS Code after reload.');
+		} else if (decision === 'confirm' && !window.confirm(`VS Code sent a version of "${this.field}" that removes more than half of the code. Apply it?`)) {
+			declined = true;
 		} else if (await this.ensureEditable()) {
 			this.model?.setValue(text);
 		} else {
@@ -654,5 +699,8 @@ export class Session {
 		}
 
 		this.send({type: 'reloaded', version: this.version, text: this.currentText()});
+		if (declined) {
+			this.send({type: 'confirmDeclined'});
+		}
 	}
 }

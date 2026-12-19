@@ -57,8 +57,8 @@ export function toast(message: string, kind: ToastKind = 'info', timeout = kind 
 }
 
 /**
- * Shows a connection problem. Task 8 maps errors to specific diagnostics; every failure path of a
- * session ends here so the page never fails silently.
+ * Shows a problem in the page (`Session.report()` maps connection errors to specific diagnostics);
+ * every failure path of a session ends here so the page never fails silently.
  */
 export function showDiagnostic(message: string): HTMLElement {
 	console.warn(`Axelor ↔ VS Code: ${message}`);

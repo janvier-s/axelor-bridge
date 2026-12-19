@@ -24,6 +24,11 @@ export const DIALOG_CANCEL = '[data-testid="btn-cancel"]';
 export const DIALOG_CONFIRM = '[data-testid="btn-confirm"]';
 /** Text of the stale-save dialog (French UI) and the server's cause class / English wording as fallbacks. */
 export const CONFLICT_PATTERN = /modification concurrente|optimisticlock|concurren/i;
+/**
+ * Text of the "discard changes?" question shown when refreshing a dirty form: French as verified on
+ * AOS 9.1.15, English as in Axelor's source messages ("Current changes will be lost. Do you really want to proceed?").
+ */
+export const DISCARD_CHANGES_PATTERN = /modifications en cours seront perdues|changes will be lost/i;
 export const EDITOR = '.monaco-editor[data-uri]';
 export const FIELD_WRAPPER = '[data-testid^="field:"]';
 export const READONLY_CLASS = '_readonly_';
@@ -186,6 +191,10 @@ export function openDialogs(): HTMLElement[] {
 
 export function isConflictDialog(dialog: HTMLElement): boolean {
 	return CONFLICT_PATTERN.test(dialog.textContent ?? '');
+}
+
+export function isDiscardChangesDialog(dialog: HTMLElement): boolean {
+	return DISCARD_CHANGES_PATTERN.test(dialog.textContent ?? '');
 }
 
 /** Polls `check` until it returns a value or the timeout elapses (then resolves undefined). */

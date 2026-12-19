@@ -56,7 +56,7 @@ describe('Session', () => {
 	it('first message has axelor meta', async () => {
 		setup();
 		const socket = await connect();
-		expect(socket.url).toBe(`ws://localhost:${PORT}`);
+		expect(socket.url).toBe(`ws://127.0.0.1:${PORT}`);
 		const [first] = socket.messages();
 		expect(first.text).toBe(LONG_TEXT);
 		expect(first.selections).toEqual([]);
@@ -88,8 +88,8 @@ describe('Session', () => {
 		expect(socket.messages()[1].text).toBe(`${LONG_TEXT}<!-- 2 -->`);
 
 		socket.receive({text: `${LONG_TEXT}<!-- vscode -->`, selections: []});
-		expect(model.getValue()).toBe(`${LONG_TEXT}<!-- vscode -->`);
 		await flush();
+		expect(model.getValue()).toBe(`${LONG_TEXT}<!-- vscode -->`);
 		await new Promise((resolve) => {
 			setTimeout(resolve, 80);
 		});
@@ -101,6 +101,7 @@ describe('Session', () => {
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 		const socket = await connect();
 		socket.receive({text: '   ', selections: []});
+		await flush();
 		expect(model.getValue()).toBe(LONG_TEXT);
 		expect(warn).toHaveBeenCalled();
 	});
@@ -111,6 +112,7 @@ describe('Session', () => {
 		vi.stubGlobal('confirm', confirm);
 		const socket = await connect();
 		socket.receive({text: 'short', selections: []});
+		await flush();
 		expect(confirm).toHaveBeenCalledOnce();
 		expect(model.getValue()).toBe(LONG_TEXT);
 		expect(typed(socket, 'confirmDeclined')).toEqual([{type: 'confirmDeclined'}]);
@@ -121,6 +123,7 @@ describe('Session', () => {
 		vi.stubGlobal('confirm', vi.fn(() => true));
 		const socket = await connect();
 		socket.receive({text: 'short', selections: []});
+		await flush();
 		expect(model.getValue()).toBe('short');
 		expect(typed(socket, 'confirmDeclined')).toEqual([]);
 	});
@@ -142,6 +145,7 @@ describe('Session', () => {
 		expect(socket.messages()[1].axelor.field).toBe('xml');
 
 		socket.receive({text: `${LONG_TEXT}<!-- from vscode -->`, selections: []});
+		await flush();
 		expect(swapped.getValue()).toBe(`${LONG_TEXT}<!-- from vscode -->`);
 	});
 
@@ -327,5 +331,174 @@ describe('Session', () => {
 		const texts = socket.messages().filter((message) => !message.type).map((message) => message.text);
 		expect(texts).not.toContain(`${LONG_TEXT}<!-- server -->`);
 		expect(model.getValue()).toBe(`${LONG_TEXT}<!-- mine -->`);
+	});
+
+	// ---- Final review fixes ------------------------------------------------------------------
+
+	/** Opening the "more" menu renders a Refresh item; clicking it runs `onRefresh`. */
+	function onRefresh(onClick: () => void) {
+		document.body.addEventListener('click', (event) => {
+			const item = (event.target as HTMLElement).closest('[data-testid^="item:"]');
+			if (item?.getAttribute('data-testid') === 'item:more' && !document.querySelector('[data-testid="item:refresh"]')) {
+				const refresh = document.createElement('button');
+				refresh.setAttribute('role', 'menuitem');
+				refresh.dataset.testid = 'item:refresh';
+				refresh.addEventListener('click', onClick);
+				document.body.append(refresh);
+			}
+		});
+	}
+
+	function showDialog(text: string, onConfirm: () => void) {
+		const dialog = document.createElement('div');
+		dialog.setAttribute('role', 'dialog');
+		dialog.dataset.testid = 'dialog:1';
+		dialog.innerHTML = `<div data-testid="body">${text}</div>
+			<div data-testid="footer"><button data-testid="btn-cancel">Annuler</button><button data-testid="btn-confirm">Ok</button></div>`;
+		dialog.querySelector('[data-testid="btn-confirm"]')!.addEventListener('click', () => {
+			dialog.remove();
+			onConfirm();
+		});
+		document.body.append(dialog);
+		return dialog;
+	}
+
+	const setReloadTimeout = (ms: number) => {
+		(session as unknown as {reloadTimeout: number}).reloadTimeout = ms;
+	};
+
+	it('reloadAndApply confirms the "changes will be lost" dialog', async () => {
+		setup();
+		record.version = 7;
+		record.xml = `${LONG_TEXT}<!-- server -->`;
+		onRefresh(() => {
+			showDialog('Les modifications en cours seront perdues. Voulez-vous vraiment continuer ?', () => {
+				model.setValue(record.xml);
+			});
+		});
+		const socket = await connect();
+		socket.receive({type: 'reloadAndApply', text: `${LONG_TEXT}<!-- mine -->`});
+		await waitFor(() => typed(socket, 'reloaded').length === 1);
+		expect(model.getValue()).toBe(`${LONG_TEXT}<!-- mine -->`);
+	});
+
+	it('reloadAndApply never clicks an unrelated confirm dialog', async () => {
+		setup();
+		record.version = 7;
+		record.xml = `${LONG_TEXT}<!-- server -->`;
+		const confirmed = vi.fn();
+		onRefresh(() => {
+			showDialog('Voulez-vous vraiment supprimer cet enregistrement ?', confirmed);
+		});
+		const socket = await connect();
+		setReloadTimeout(300);
+		socket.receive({type: 'reloadAndApply', text: `${LONG_TEXT}<!-- mine -->`});
+		await waitFor(() => toastText() !== '');
+		await new Promise((resolve) => {
+			setTimeout(resolve, 100);
+		});
+		expect(confirmed).not.toHaveBeenCalled();
+		expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+		expect(typed(socket, 'reloaded')).toEqual([]);
+		expect(model.getValue()).toBe(LONG_TEXT);
+	});
+
+	it('reloadAndApply stops (no version raise, no text) when Axelor does not reload in time', async () => {
+		setup();
+		onRefresh(() => undefined);
+		const socket = await connect();
+		record.version = 7;
+		record.xml = `${LONG_TEXT}<!-- server -->`;
+		setReloadTimeout(200);
+		socket.receive({type: 'reloadAndApply', text: `${LONG_TEXT}<!-- mine -->`});
+		await waitFor(() => toastText() !== '');
+		expect(typed(socket, 'reloaded')).toEqual([]);
+		expect(model.getValue()).toBe(LONG_TEXT);
+		model.userEdit(`${LONG_TEXT}<!-- typed -->`);
+		await waitFor(() => socket.messages().some((message) => message.text === `${LONG_TEXT}<!-- typed -->`));
+		expect(socket.messages().at(-1).axelor.version).toBe(4);
+	});
+
+	it('reloadAndApply asks before applying a text that removes more than half of the code', async () => {
+		setup();
+		record.version = 7;
+		record.xml = `${LONG_TEXT}<!-- server -->`;
+		const confirm = vi.fn(() => false);
+		vi.stubGlobal('confirm', confirm);
+		onRefresh(() => {
+			model.setValue(record.xml);
+		});
+		const socket = await connect();
+		socket.receive({type: 'reloadAndApply', text: 'short'});
+		await waitFor(() => typed(socket, 'confirmDeclined').length === 1);
+		expect(confirm).toHaveBeenCalledOnce();
+		expect(model.getValue()).toBe(record.xml);
+		expect(typed(socket, 'reloaded')).toEqual([{type: 'reloaded', version: 7, text: record.xml}]);
+	});
+
+	it('a re-render while switching to edit mode applies the text once (no setValue(undefined))', async () => {
+		setup({readonly: true, toolbar: ['new', 'edit', 'back', 'more']});
+		let swapped: FakeModel | undefined;
+		document.querySelector('[data-testid="item:edit"] button')!.addEventListener('click', () => {
+			// Axelor re-renders the field in edit mode: new editor element and model.
+			document.querySelector('[data-testid="field:xml"]')!.remove();
+			swapped = monaco.add('inmemory://model/2', LONG_TEXT);
+			document.body.append(editorFixture('inmemory://model/2'));
+		});
+		const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+		const socket = await connect();
+		socket.receive({text: `${LONG_TEXT}<!-- vscode -->`, selections: []});
+		await waitFor(() => swapped?.getValue() === `${LONG_TEXT}<!-- vscode -->`);
+		await new Promise((resolve) => {
+			setTimeout(resolve, 200);
+		});
+		expect(swapped!.getValue()).toBe(`${LONG_TEXT}<!-- vscode -->`);
+		expect(error).not.toHaveBeenCalled();
+	});
+
+	it('save never overtakes a text still waiting for edit mode', async () => {
+		setup({readonly: true, toolbar: ['new', 'edit', 'save', 'back', 'more']});
+		document.querySelector('[data-testid="item:edit"] button')!.addEventListener('click', () => {
+			setTimeout(() => {
+				document.querySelector('[data-mode-id]')!.classList.remove('_readonly_mpwjn_22');
+			}, 100);
+		});
+		let savedText: string | undefined;
+		document.querySelector('[data-testid="item:save"] button')!.addEventListener('click', () => {
+			savedText = model.getValue();
+			record.version = 5;
+			record.xml = model.getValue();
+		});
+		const socket = await connect();
+		socket.receive({text: `${LONG_TEXT}<!-- vscode -->`, selections: []});
+		socket.receive({type: 'save'});
+		await waitFor(() => typed(socket, 'saveResult').length === 1);
+		expect(savedText).toBe(`${LONG_TEXT}<!-- vscode -->`);
+		expect(typed(socket, 'saveResult')[0]).toMatchObject({ok: true, version: 5});
+	});
+
+	it('a save made in the Axelor form is reported as a save (line endings ignored), not a remote version', async () => {
+		setup();
+		const socket = await connect();
+		model.userEdit(`${LONG_TEXT}\r\n<!-- typed -->\r\n`);
+		record.version = 5;
+		record.xml = `${LONG_TEXT}\n<!-- typed -->\n`;
+		socket.receive({type: 'focus'});
+		await waitFor(() => typed(socket, 'saveResult').length === 1);
+		expect(typed(socket, 'saveResult')[0]).toEqual({type: 'saveResult', ok: true, version: 5, serverText: record.xml});
+		expect(typed(socket, 'remoteVersion')).toEqual([]);
+	});
+
+	it('save recognises its own text when Monaco holds other line endings', async () => {
+		setup();
+		const socket = await connect();
+		model.userEdit(`${LONG_TEXT}\r\n<!-- crlf -->\r\n`);
+		document.querySelector('[data-testid="item:save"] button')!.addEventListener('click', () => {
+			record.version = 5;
+			record.xml = `${LONG_TEXT}\n<!-- crlf -->\n`;
+		});
+		socket.receive({type: 'save'});
+		await waitFor(() => typed(socket, 'saveResult').length === 1);
+		expect(typed(socket, 'saveResult')[0]).toMatchObject({ok: true, version: 5});
 	});
 });
