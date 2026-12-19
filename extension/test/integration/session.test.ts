@@ -274,6 +274,11 @@ suite('session', () => {
 		assert.equal(body.WebSocketPort, port);
 	});
 
+	test('ping is readable by the page (CORS), so the userscript can fetch it cross-origin', async () => {
+		const response = await fetch(`http://localhost:${port}/`, {headers: {Origin: allowedOrigin}});
+		assert.equal(response.headers.get('access-control-allow-origin'), '*');
+	});
+
 	test('rejects unknown origin', async () => {
 		const socket = new WebSocket(`ws://localhost:${port}`, {origin: 'https://evil.com'});
 		socket.on('error', () => {/* Expected when the server refuses */});

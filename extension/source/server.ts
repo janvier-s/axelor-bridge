@@ -20,6 +20,10 @@ function getPort() {
 async function pingResponder(_: unknown, response: http.ServerResponse) {
 	response.writeHead(200, {
 		'Content-Type': 'application/json',
+		// The userscript fetches this from the Axelor page (another origin), unlike the GhostText browser
+		// extension. `*` (not the allow-list) keeps the origin check on the WebSocket, so a refused origin
+		// still gets the precise "origin rejected" diagnostic. The reply holds no secret.
+		'Access-Control-Allow-Origin': '*',
 	});
 	response.end(
 		JSON.stringify({
