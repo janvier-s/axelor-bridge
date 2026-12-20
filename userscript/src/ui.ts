@@ -140,9 +140,7 @@ function ensureStyles() {
 	const style = document.createElement('style');
 	style.setAttribute(ATTRIBUTE, STYLE_ID);
 	style.textContent = `
-${BUTTON_SELECTOR}:not(:disabled):hover { filter: brightness(1.15); box-shadow: 0 2px 6px rgba(0,0,0,.35) !important; }
-${BUTTON_SELECTOR}[data-state="idle"]:not(:disabled):hover { border-color: var(--bs-primary, #3c8dbc) !important; color: var(--bs-primary, #3c8dbc) !important; }
-${BUTTON_SELECTOR}:not(:disabled):active { transform: scale(.94); }
+${BUTTON_SELECTOR}[data-state="idle"]:hover { background: var(--bs-secondary-bg, rgba(127,127,127,.18)) !important; }
 ${BUTTON_SELECTOR}:focus-visible { outline: 2px solid var(--bs-primary, #3c8dbc); outline-offset: 2px; }
 ${BUTTON_SELECTOR}[data-state="connecting"] { cursor: progress !important; }
 `;
