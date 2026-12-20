@@ -4,7 +4,7 @@ import {
 import {checkChange, sameText} from '../../shared/rules.js';
 import {
 	clickToolbar, clickToolbarAsync, DIALOG_CANCEL, DIALOG_CONFIRM, dialogText, type EditorInfo, editorInfo, fetchRecord,
-	findEditors, isConflictDialog, isDiscardChangesDialog, openDialogs, parseHash, type RecordData, resolveModel, TOOLBAR_ITEM, waitFor, waitForVisible,
+	findEditors, isConflictDialog, isDiscardChangesDialog, openDialogs, parseHash, type RecordData, resolveModel, TOOLBAR_ITEM, toolbarRoot, waitFor, waitForVisible,
 } from './axelor.js';
 import {
 	diagnose, LocalNetworkBlockedError, localNetworkDenied, MonacoMissingError, NotBridgeError,
@@ -525,7 +525,7 @@ export class Session {
 			return true;
 		}
 
-		if (!clickToolbar('edit')) {
+		if (!clickToolbar('edit', toolbarRoot(this.element))) {
 			return false;
 		}
 
@@ -606,7 +606,7 @@ export class Session {
 
 	/** Clicks Axelor's save and reports the outcome: new version, conflict, or failure. */
 	private async save(): Promise<void> {
-		if (!document.querySelector(TOOLBAR_ITEM('save'))) {
+		if (!toolbarRoot(this.element).querySelector(TOOLBAR_ITEM('save'))) {
 			const readonly = Boolean(editorInfo(this.element)?.readonly);
 			this.send({
 				type: 'saveResult',
@@ -623,7 +623,7 @@ export class Session {
 			const dialogsBefore = new Set(openDialogs());
 			const started = Date.now();
 			let last: RecordData | undefined;
-			clickToolbar('save');
+			clickToolbar('save', toolbarRoot(this.element));
 			while (Date.now() - started < SAVE_TIMEOUT && !this.stopped) {
 				// eslint-disable-next-line no-await-in-loop
 				await sleep(SAVE_POLL_MS);
@@ -685,10 +685,10 @@ export class Session {
 		const before = this.currentText();
 		log('server', `v${server.version}`, `form=server? ${sameText(before, server.text)}`);
 		const dialogsBefore = new Set(openDialogs());
-		const clicked = await clickToolbarAsync('refresh');
+		const clicked = await clickToolbarAsync('refresh', toolbarRoot(this.element));
 		log('refresh clicked', clicked ? 'ok' : 'not found');
 		const clickedAt = performance.now();
-		const item = document.querySelector<HTMLElement>('[data-testid="item:refresh"]');
+		const item = toolbarRoot(this.element).querySelector<HTMLElement>('[data-testid="item:refresh"]');
 		log('refresh item', item ? `${item.tagName} html=${item.outerHTML.slice(0, 250)}` : 'gone');
 		const netSince = () => performance.getEntriesByType('resource').filter((e) => e.startTime >= clickedAt && /ws\//.test(e.name)).map((e) => e.name.replace(/^.*\/ws\//, '')).join(',');
 		if (!clicked) {
@@ -786,7 +786,7 @@ export class Session {
 				retries++;
 				retryAtMs = visibleMs + 1500;
 				log('refresh retry', `#${retries}`);
-				void clickToolbarAsync('refresh');
+				void clickToolbarAsync('refresh', toolbarRoot(this.element));
 			}
 
 			const second = Math.floor(visibleMs / 1000);

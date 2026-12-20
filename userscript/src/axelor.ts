@@ -138,15 +138,32 @@ export async function fetchRecord(model: string, id: number, field: string): Pro
 	};
 }
 
-function toolbarButton(name: string): HTMLElement | undefined {
-	const item = document.querySelector<HTMLElement>(TOOLBAR_ITEM(name));
+const TOOLBAR_ANY = ['more', 'refresh', 'save', 'edit'].map((name) => TOOLBAR_ITEM(name)).join(',');
+
+/**
+ * The toolbar that belongs to `editor`'s form: the nearest ancestor that holds a form toolbar. Axelor keeps
+ * every open tab in the DOM, each with its own `item:refresh` / `item:save`: the first one in the page
+ * is usually another tab's (clicking it refreshed a Contract list instead of the form).
+ */
+export function toolbarRoot(editor: Element | undefined): ParentNode {
+	for (let node = editor?.parentElement; node; node = node.parentElement) {
+		if (node.querySelector(TOOLBAR_ANY)) {
+			return node;
+		}
+	}
+
+	return document;
+}
+
+function toolbarButton(name: string, root: ParentNode): HTMLElement | undefined {
+	const item = root.querySelector<HTMLElement>(TOOLBAR_ITEM(name));
 	if (item) {
 		return item.matches('button') ? item : item.querySelector<HTMLElement>('button') ?? item;
 	}
 
 	// Fallback: a toolbar button labelled with the Material icon name.
 	const icon = TOOLBAR_ICONS[name as keyof typeof TOOLBAR_ICONS] ?? name;
-	return [...document.querySelectorAll<HTMLElement>(TOOLBAR_BUTTON)].find((button) => button.textContent?.trim() === icon);
+	return [...root.querySelectorAll<HTMLElement>(TOOLBAR_BUTTON)].find((button) => button.textContent?.trim() === icon);
 }
 
 /** A wide toolbar renders `item:refresh` as a wrapper `div` around the real button: click the button. */
@@ -162,26 +179,26 @@ function innerButton(item: HTMLElement | null | undefined): HTMLElement | undefi
  * Clicks a form toolbar action. `refresh` lives in the "more" menu: when the menu item is not rendered
  * yet, this opens the menu and returns false if the item still is not there (see `clickToolbarAsync`).
  */
-export function clickToolbar(icon: ToolbarIcon): boolean {
+export function clickToolbar(icon: ToolbarIcon, root: ParentNode = document): boolean {
 	if (icon === 'refresh') {
-		let item = document.querySelector<HTMLElement>(TOOLBAR_ITEM('refresh'));
+		let item = root.querySelector<HTMLElement>(TOOLBAR_ITEM('refresh'));
 		if (!item) {
-			toolbarButton(MORE_MENU_ITEM)?.click();
-			item = document.querySelector<HTMLElement>(TOOLBAR_ITEM('refresh'));
+			toolbarButton(MORE_MENU_ITEM, root)?.click();
+			item = root.querySelector<HTMLElement>(TOOLBAR_ITEM('refresh')) ?? document.querySelector<HTMLElement>('[data-popper-placement] ' + TOOLBAR_ITEM('refresh')) ?? null;
 		}
 
 		innerButton(item)?.click();
 		return Boolean(item);
 	}
 
-	const button = toolbarButton(icon);
+	const button = toolbarButton(icon, root);
 	button?.click();
 	return Boolean(button);
 }
 
 /** Like `clickToolbar`, but gives a menu that renders asynchronously (React) time to appear. */
-export async function clickToolbarAsync(icon: ToolbarIcon, timeout = 1000): Promise<boolean> {
-	if (clickToolbar(icon)) {
+export async function clickToolbarAsync(icon: ToolbarIcon, root: ParentNode = document, timeout = 1000): Promise<boolean> {
+	if (clickToolbar(icon, root)) {
 		return true;
 	}
 
@@ -189,7 +206,7 @@ export async function clickToolbarAsync(icon: ToolbarIcon, timeout = 1000): Prom
 		return false;
 	}
 
-	const item = await waitFor(() => document.querySelector<HTMLElement>(TOOLBAR_ITEM('refresh')) ?? undefined, timeout);
+	const item = await waitFor(() => root.querySelector<HTMLElement>(TOOLBAR_ITEM('refresh')) ?? document.querySelector<HTMLElement>('[data-popper-placement] ' + TOOLBAR_ITEM('refresh')) ?? undefined, timeout);
 	innerButton(item)?.click();
 	return Boolean(item);
 }

@@ -301,6 +301,34 @@ describe('Session', () => {
 		expect(model.getValue()).toBe(`${LONG_TEXT}<!-- mine -->`);
 	});
 
+	it('reloadAndApply clicks Refresh of its own form, not of another open tab', async () => {
+		setup();
+		record.version = 7;
+		record.xml = `${LONG_TEXT}<!-- server -->`;
+		const other = document.createElement('section');
+		const decoy = document.createElement('button');
+		decoy.dataset.testid = 'item:refresh';
+		const decoyClicked = vi.fn();
+		decoy.addEventListener('click', decoyClicked);
+		other.append(decoy);
+		const own = document.createElement('div');
+		const refresh = document.createElement('button');
+		refresh.dataset.testid = 'item:refresh';
+		refresh.addEventListener('click', () => {
+			model.setValue(record.xml);
+		});
+		own.append(refresh);
+		const editor = document.querySelector('.monaco-editor[data-uri]')!;
+		editor.before(own);
+		own.append(editor);
+		document.body.prepend(other);
+		const socket = await connect();
+		socket.receive({type: 'reloadAndApply', text: `${LONG_TEXT}<!-- mine -->`});
+		await waitFor(() => typed(socket, 'reloaded').length === 1);
+		expect(decoyClicked).not.toHaveBeenCalled();
+		expect(model.getValue()).toBe(`${LONG_TEXT}<!-- mine -->`);
+	});
+
 	it('reloadAndApply does not wait out the timeout when Monaco converts the line endings', async () => {
 		// Seen on AOS 9.1.15: a CRLF model stays CRLF when Axelor reloads an LF server text into it.
 		setup();
