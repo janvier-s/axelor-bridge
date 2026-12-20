@@ -3,7 +3,7 @@ import {
 } from '../../shared/protocol.js';
 import {checkChange, sameText} from '../../shared/rules.js';
 import {
-	clickToolbar, clickToolbarAsync, DIALOG_CANCEL, DIALOG_CONFIRM, dialogText, type EditorInfo, editorInfo, fetchRecord,
+	clickToolbar, clickToolbarAsync, DIALOG_CANCEL, DIALOG_CONFIRM, detectLanguage, dialogText, type EditorInfo, editorInfo, fetchRecord,
 	findEditors, isConflictDialog, isDiscardChangesDialog, openDialogs, parseHash, type RecordData, resolveModel, TOOLBAR_ITEM, toolbarRoot, waitFor, waitForVisible,
 } from './axelor.js';
 import {
@@ -375,7 +375,7 @@ export class Session {
 			id: this.recordId,
 			field: this.field,
 			version: this.version,
-			language: this.info?.language ?? 'plaintext',
+			language: detectLanguage(this.currentText(), this.info?.language ?? 'plaintext'),
 			recordName: this.recordName,
 		};
 	}
@@ -406,7 +406,7 @@ export class Session {
 		this.send({
 			title: document.title,
 			url: window.location.href,
-			syntax: this.info?.language ?? 'plaintext',
+			syntax: detectLanguage(this.currentText(), this.info?.language ?? 'plaintext'),
 			text: this.currentText(),
 			selections: this.selections(),
 			axelor: this.meta(),

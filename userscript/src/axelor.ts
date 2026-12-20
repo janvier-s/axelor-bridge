@@ -58,6 +58,18 @@ export function editorInfo(element: HTMLElement): EditorInfo | undefined {
 }
 
 /** `#/ds/<action>/edit/<id>` → action and record id; any other view → undefined. */
+const SCRIPT_LANGUAGES: Record<string, string> = {groovy: 'groovy', js: 'javascript', javascript: 'javascript', sql: 'sql'};
+
+/** An action-script's XML declares its real language (`<script language="groovy">`): prefer it over Monaco's `xml`. */
+export function detectLanguage(text: string, monacoLanguage: string): string {
+	if (monacoLanguage !== 'xml' && monacoLanguage !== 'axelor-action-xml') {
+		return monacoLanguage;
+	}
+
+	const declared = /<script\b[^>]*\blanguage\s*=\s*["']([\w-]+)["']/i.exec(text)?.[1]?.toLowerCase();
+	return (declared && SCRIPT_LANGUAGES[declared]) || monacoLanguage;
+}
+
 export function parseHash(hash: string): {action: string; id: number} | undefined {
 	const match = /^#\/ds\/([^/]+)\/edit\/(\d+)(?:[/?]|$)/.exec(hash);
 	return match ? {action: decodeURIComponent(match[1]), id: Number(match[2])} : undefined;

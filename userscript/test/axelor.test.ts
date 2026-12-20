@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {
-	clickToolbar, DIALOG_CONFIRM, editorInfo, fetchRecord, findEditors, isConflictDialog, isDiscardChangesDialog, openDialogs, parseHash,
+	clickToolbar, detectLanguage, DIALOG_CONFIRM, editorInfo, fetchRecord, findEditors, isConflictDialog, isDiscardChangesDialog, openDialogs, parseHash,
 	resolveModel,
 } from '../src/axelor.js';
 import {
@@ -85,5 +85,19 @@ describe('record access', () => {
 			text: '<x/>',
 			name: 'my-action',
 		});
+	});
+});
+
+describe('detectLanguage', () => {
+	const groovy = '<action-script name="a"><script language="groovy" transactional="true"><![CDATA[ x ]]></script></action-script>';
+	it('uses the language declared by an action script', () => {
+		expect(detectLanguage(groovy, 'xml')).toBe('groovy');
+		expect(detectLanguage(groovy.replace('groovy', 'js'), 'xml')).toBe('javascript');
+	});
+
+	it('keeps the editor language otherwise', () => {
+		expect(detectLanguage('<form/>', 'xml')).toBe('xml');
+		expect(detectLanguage(groovy, 'json')).toBe('json');
+		expect(detectLanguage(groovy.replace('groovy', 'cobol'), 'xml')).toBe('xml');
 	});
 });

@@ -77,34 +77,41 @@ export function isBridgeNode(node: Node): boolean {
  */
 export function addButton(editor: HTMLElement, onClick: (editor: HTMLElement) => void): HTMLButtonElement {
 	const container = editor.parentElement ?? editor;
-	const existing = container.querySelector<HTMLButtonElement>(`:scope > [${ATTRIBUTE}="button"]`);
+	const header = panelHeader(container);
+	const host = header ?? container;
+	const existing = host.querySelector<HTMLButtonElement>(`:scope > [${ATTRIBUTE}="button"]`);
 	if (existing) {
 		return existing;
 	}
 
-	if (getComputedStyle(container).position === 'static') {
-		container.style.position = 'relative';
+	if (getComputedStyle(host).position === 'static') {
+		host.style.position = 'relative';
 	}
 
+	ensureStyles();
 	const button = document.createElement('button');
 	button.type = 'button';
 	button.setAttribute(ATTRIBUTE, 'button');
-	button.textContent = BUTTON_LABEL;
 	button.dataset.state = 'idle';
 	Object.assign(button.style, {
 		position: 'absolute',
-		top: '4px',
-		right: '18px',
 		zIndex: '20',
-		padding: '2px 8px',
-		border: '1px solid #3c8dbc',
-		borderRadius: '4px',
-		font: '12px system-ui, sans-serif',
-		background: '#fff',
-		color: '#1f4e79',
+		display: 'inline-flex',
+		alignItems: 'center',
+		justifyContent: 'center',
+		width: '30px',
+		height: '30px',
+		padding: '0',
+		borderRadius: 'var(--bs-border-radius, 4px)',
+		font: `${ICON_SIZE}px/1 "Material Symbols Outlined"`,
+		fontFeatureSettings: '"liga"',
 		cursor: 'pointer',
-		opacity: '0.85',
+		boxShadow: '0 1px 3px rgba(0,0,0,.25)',
+		transition: 'background-color .15s, color .15s, opacity .15s',
 	});
+	label(button, 'idle');
+	paint(button, 'idle');
+	place(button, Boolean(header));
 	button.addEventListener('click', (event) => {
 		event.preventDefault();
 		event.stopPropagation();
@@ -114,19 +121,75 @@ export function addButton(editor: HTMLElement, onClick: (editor: HTMLElement) =>
 			onClick(current);
 		}
 	});
-	container.append(button);
+	host.append(button);
 	return button;
 }
 
 export type ButtonState = 'idle' | 'connecting' | 'connected';
 
 /** Updates the button only when its state changes, so re-scans cause no DOM mutations. */
+const STYLE_ID = 'style';
+const BUTTON_SELECTOR = `[${ATTRIBUTE}="button"]`;
+
+/** Hover and focus can't be inline styles, so the button gets one small stylesheet. */
+function ensureStyles() {
+	if (document.querySelector(`[${ATTRIBUTE}="${STYLE_ID}"]`)) {
+		return;
+	}
+
+	const style = document.createElement('style');
+	style.setAttribute(ATTRIBUTE, STYLE_ID);
+	style.textContent = `
+${BUTTON_SELECTOR}:not(:disabled):hover { filter: brightness(1.15); box-shadow: 0 2px 6px rgba(0,0,0,.35) !important; }
+${BUTTON_SELECTOR}[data-state="idle"]:not(:disabled):hover { border-color: var(--bs-primary, #3c8dbc) !important; color: var(--bs-primary, #3c8dbc) !important; }
+${BUTTON_SELECTOR}:not(:disabled):active { transform: scale(.94); }
+${BUTTON_SELECTOR}:focus-visible { outline: 2px solid var(--bs-primary, #3c8dbc); outline-offset: 2px; }
+${BUTTON_SELECTOR}[data-state="connecting"] { cursor: progress !important; }
+`;
+	document.head.append(style);
+}
+
+const ICON_SIZE = 20;
+const BUTTON_SIZE = 30;
+const ICONS: Record<ButtonState, string> = {idle: 'code', connecting: 'sync', connected: 'link'};
+
+/** Icon-only button (Axelor's Material Symbols font); the French text goes to the tooltip and screen readers. */
+function label(button: HTMLButtonElement, state: ButtonState) {
+	const text = state === 'connected' ? CONNECTED_LABEL : state === 'connecting' ? CONNECTING_LABEL : BUTTON_LABEL;
+	button.textContent = ICONS[state];
+	button.title = text;
+	button.setAttribute('aria-label', text);
+}
+
+/** The header of the panel holding the field, where Axelor puts its own panel actions. */
+function panelHeader(container: HTMLElement): HTMLElement | undefined {
+	return container.closest('[class*="_panel_"]')?.querySelector<HTMLElement>(':scope > [class*="_header_"]') ?? undefined;
+}
+
+/** Right end of the panel header (like Axelor's own panel actions); the editor's top-right corner without one. */
+function place(button: HTMLButtonElement, hostIsHeader: boolean) {
+	button.style.top = hostIsHeader ? `calc(50% - ${BUTTON_SIZE / 2}px)` : '6px';
+	button.style.right = hostIsHeader ? '8px' : '18px';
+}
+
+/** Axelor's own theme variables, so the button follows light and dark themes. */
+function paint(button: HTMLButtonElement, state: ButtonState) {
+	const connected = state === 'connected';
+	Object.assign(button.style, {
+		border: `1px solid ${connected ? 'var(--bs-primary, #3c8dbc)' : 'var(--bs-border-color, #ccc)'}`,
+		background: connected ? 'var(--bs-primary, #3c8dbc)' : 'var(--bs-body-bg, transparent)',
+		color: connected ? '#fff' : 'var(--bs-body-color, inherit)',
+		opacity: state === 'connecting' ? '0.6' : '1',
+	});
+}
+
 export function setButtonState(button: HTMLButtonElement, state: ButtonState) {
 	if (button.dataset.state === state) {
 		return;
 	}
 
 	button.dataset.state = state;
-	button.textContent = state === 'connected' ? CONNECTED_LABEL : state === 'connecting' ? CONNECTING_LABEL : BUTTON_LABEL;
+	paint(button, state);
+	label(button, state);
 	button.disabled = state === 'connecting';
 }
