@@ -11,6 +11,15 @@ Axelor Bridge est un fork de [GhostText pour VS Code](https://github.com/fregant
 3. Dans Axelor, ouvrez une fiche avec un champ de code : le bouton **Modifier dans VS Code** apparaît sur l'éditeur.
 4. Le champ s'ouvre dans VS Code. Ce que vous tapez est envoyé à la page, et inversement.
 
+## Autre serveur Axelor
+
+Par défaut, le bridge fonctionne sur `http://localhost:8080`, `https://*.aos.pok.biz` et `https://*.aos.pok.mobi`. Pour votre propre serveur (par exemple `https://erp.exemple.com`), deux réglages sont nécessaires :
+
+1. **Navigateur** : Tampermonkey → le script « Axelor ↔ VS Code bridge » → Réglages → **Correspondances utilisateur** → ajoutez `https://erp.exemple.com/*`.
+2. **VS Code** : dans le réglage `axelorBridge.allowedOrigins`, ajoutez `https://erp.exemple.com` (sans le chemin). `https://*.exemple.com` autorise tous les sous-domaines.
+
+Sans le premier réglage, le bouton n'apparaît pas. Sans le second, VS Code refuse la connexion. Seul `http://localhost:8080` est accepté en HTTP simple ; les autres serveurs doivent utiliser HTTPS, ou être ajoutés à `allowedOrigins` à vos risques.
+
 ## Fonctions
 
 - **Historique** : chaque état du champ est enregistré (Git local). Commandes `Axelor Bridge : Afficher l'historique` et `Axelor Bridge : Restaurer un instantané`.
