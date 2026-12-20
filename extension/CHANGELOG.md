@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+- Readme : nouvelle section « Autre serveur Axelor » (réglages du navigateur et de VS Code).
+
 ## 0.1.2
 
 - Les fichiers du champ « action XML » avec l'éditeur amélioré sont enregistrés en `.xml` (et non `.xml.txt`).
