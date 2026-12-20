@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Le bouton du navigateur est une icône dans l'en-tête du panneau, aux couleurs du thème d'Axelor, avec états survol, focus et clic.
+- Le langage déclaré par une action (`<script language="groovy">`) est utilisé pour le fichier dans VS Code.
+- Extension Chrome : active d'office sur les pages Axelor, avec une option pour la désactiver.
+
 ## 0.1.3
 
 - Readme : nouvelle section « Autre serveur Axelor » (réglages du navigateur et de VS Code).

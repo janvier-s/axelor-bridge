@@ -1,7 +1,7 @@
 {
   "name": "axelor-bridge",
   "displayName": "Axelor Bridge",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "description": "Modifier le code d'Axelor Studio dans VS Code (d'après GhostText for VS Code de Federico Brigante)",
   "categories": [
     "Other"
