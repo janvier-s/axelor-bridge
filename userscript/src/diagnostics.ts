@@ -53,7 +53,7 @@ export function diagnose(
 	return {code: 'vscode-not-running', message: notRunning(port)};
 }
 
-const notRunning = (port: number) => `VS Code est injoignable sur le port ${port}. VS Code est-il ouvert avec l'extension Axelor Bridge ?`;
+const notRunning = (port: number) => `VS Code est injoignable sur le port ${port}.\nVS Code est-il ouvert avec l'extension Axelor Bridge ?`;
 
 /** True when the browser reports the local-network permission as denied (unsupported/throws: false). */
 export async function localNetworkDenied(): Promise<boolean> {

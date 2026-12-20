@@ -66,7 +66,7 @@ describe('diagnose', () => {
 	it('vscode-not-running: ping network error', () => {
 		expect(diagnose(new TypeError('Failed to fetch'), 'ping', ctx)).toEqual({
 			code: 'vscode-not-running',
-			message: `VS Code est injoignable sur le port ${PORT}. VS Code est-il ouvert avec l'extension Axelor Bridge ?`,
+			message: `VS Code est injoignable sur le port ${PORT}.\nVS Code est-il ouvert avec l'extension Axelor Bridge ?`,
 		});
 	});
 
