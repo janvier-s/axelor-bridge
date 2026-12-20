@@ -725,6 +725,8 @@ export class Session {
 		let lastCheck = Date.now();
 		let loggedSecond = -1;
 		let loggedAt = 0;
+		let retries = 0;
+		let retryAtMs = 1500;
 		const ready = async () => waitForVisible<true | 'newer' | 'dialog'>((restart) => {
 			const now = Date.now();
 			if (document.visibilityState !== 'hidden') {
@@ -773,6 +775,12 @@ export class Session {
 
 			if (!sameText(current, before)) {
 				refreshLatest();
+			} else if (retries < 2 && seen.size === 0 && visibleMs >= retryAtMs && document.visibilityState !== 'hidden') {
+				// The first click, made while the window was hidden, may have been swallowed (menu closed on blur).
+				retries++;
+				retryAtMs = visibleMs + 1500;
+				log('refresh retry', `#${retries}`);
+				void clickToolbarAsync('refresh');
 			}
 
 			const second = Math.floor(visibleMs / 1000);
