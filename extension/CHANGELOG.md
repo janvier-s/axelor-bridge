@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Bouton du navigateur : survol et clic plus discrets, aux couleurs du thème.
+- Message « VS Code est injoignable » sur deux lignes.
+
 ## 0.2.0
 
 - Le bouton du navigateur est une icône dans l'en-tête du panneau, aux couleurs du thème d'Axelor, avec états survol, focus et clic.
