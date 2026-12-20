@@ -107,7 +107,6 @@ export function addButton(editor: HTMLElement, onClick: (editor: HTMLElement) =>
 		fontFeatureSettings: '"liga"',
 		cursor: 'pointer',
 		boxShadow: '0 1px 3px rgba(0,0,0,.25)',
-		transition: 'background-color .15s, color .15s, opacity .15s',
 	});
 	label(button, 'idle');
 	paint(button, 'idle');
@@ -139,8 +138,8 @@ function ensureStyles() {
 	const style = document.createElement('style');
 	style.setAttribute(ATTRIBUTE, STYLE_ID);
 	style.textContent = `
-${BUTTON_SELECTOR}[data-state="idle"]:hover { background: var(--bs-tertiary-bg, rgba(127,127,127,.25)) !important; border-color: var(--bs-primary, #3c8dbc) !important; }
-${BUTTON_SELECTOR}:focus-visible { outline: 2px solid var(--bs-primary, #3c8dbc); outline-offset: 2px; }
+${BUTTON_SELECTOR}[data-state="idle"]:hover { background: var(--bs-tertiary-bg, rgba(127,127,127,.25)) !important; }
+${BUTTON_SELECTOR}:focus-visible { outline: 1px solid currentColor; outline-offset: 1px; }
 ${BUTTON_SELECTOR}[data-state="connecting"] { cursor: progress !important; }
 `;
 	document.head.append(style);
