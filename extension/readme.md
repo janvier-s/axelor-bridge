@@ -7,7 +7,7 @@ Axelor Bridge est un fork de [GhostText pour VS Code](https://github.com/fregant
 ## Comment ça marche
 
 1. Installez cette extension dans VS Code.
-2. Installez le userscript « Axelor ↔ VS Code bridge » dans Tampermonkey (voir le guide d'installation).
+2. Installez le userscript « Axelor ↔ VS Code bridge » dans Tampermonkey, depuis [Greasy Fork](https://greasyfork.org/en/scripts/611985-axelor-vs-code-bridge).
 3. Dans Axelor, ouvrez une fiche avec un champ de code : le bouton **Modifier dans VS Code** apparaît sur l'éditeur.
 4. Le champ s'ouvre dans VS Code. Ce que vous tapez est envoyé à la page, et inversement.
 
@@ -33,7 +33,9 @@ Axelor Bridge est un fork de [GhostText pour VS Code](https://github.com/fregant
 - Désactivez l'extension officielle GhostText : elle utilise le même port (4001).
 - `editor.formatOnSave` peut modifier le texte avant l'envoi à Axelor.
 
-Guide complet et code source : <https://github.com/janvier-s/axelor-bridge>
+Guide d'installation complet : <https://github.com/janvier-s/axelor-bridge/blob/main/docs/install.md>
+
+Code source et signalement de bogues : <https://github.com/janvier-s/axelor-bridge>
 
 ## Licence
 
