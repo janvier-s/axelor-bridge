@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Axelor Bridge",
+  "version": "{{version}}",
+  "description": "Modifiez le code d'Axelor Studio dans VS Code, sur n'importe quel serveur Axelor. Nécessite l'extension VS Code « Axelor Bridge ».",
+  "icons": {"16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png"},
+  "action": {"default_title": "Activer Axelor Bridge sur ce site"},
+  "background": {"service_worker": "background.js"},
+  "permissions": ["activeTab", "scripting", "storage", "contextMenus"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"]
+}

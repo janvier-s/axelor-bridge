@@ -15,6 +15,18 @@
 4. Dans VS Code, ajoutez la même adresse (sans le chemin) à `axelorBridge.allowedOrigins`, par exemple `https://erp.exemple.com` ; `https://*.exemple.com` autorise tous les sous-domaines.
 5. Chrome peut demander l'accès au réseau local : acceptez une seule fois.
 
+### Variante : extension Chrome (n'importe quel serveur Axelor)
+
+L'extension Chrome remplace Tampermonkey et fonctionne sur toutes les adresses, sans réglage de correspondances.
+
+1. Récupérez le dossier `browser-extension/dist` (après `npm run build`) ou le zip `npm run zip -w browser-extension`.
+2. Chrome → `chrome://extensions` → activez le **mode développeur** → **Charger l'extension non empaquetée** → choisissez le dossier `dist`.
+3. Ouvrez votre serveur Axelor et cliquez sur l'icône de l'extension. Chrome demande l'autorisation pour ce site : acceptez pour que le bouton apparaisse ensuite automatiquement. Si vous refusez, le bouton ne fonctionne que jusqu'au prochain rechargement.
+4. Pour retirer un site : clic droit sur l'icône → **Désactiver Axelor Bridge sur ce site**.
+5. Comme pour le userscript, ajoutez l'adresse du serveur à `axelorBridge.allowedOrigins` dans VS Code.
+
+N'utilisez pas l'extension Chrome et le userscript en même temps sur le même site.
+
 ## 3. Utilisation
 
 1. Ouvrez une fiche Axelor avec un champ de code (par exemple Studio → Actions).

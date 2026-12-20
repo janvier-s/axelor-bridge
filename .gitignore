@@ -2,3 +2,4 @@ node_modules/
 dist/
 .superpowers/
 *.vsix
+browser-extension/*.zip
