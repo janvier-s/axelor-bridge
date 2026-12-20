@@ -726,6 +726,7 @@ export class Session {
 		let loggedSecond = -1;
 		let loggedAt = 0;
 		let retries = 0;
+		let dialogsSeen = 0;
 		let retryAtMs = 1500;
 		const ready = async () => waitForVisible<true | 'newer' | 'dialog'>((restart) => {
 			const now = Date.now();
@@ -738,6 +739,7 @@ export class Session {
 			for (const dialog of dialogs) {
 				if (!seen.has(dialog)) {
 					seen.add(dialog);
+						dialogsSeen++;
 					const discard = isDiscardChangesDialog(dialog);
 					log('dialog', dialog.dataset.testid ?? '?', `"${excerpt(dialogText(dialog))}"`, `matched=${discard}`, `confirm=${discard && Boolean(dialog.querySelector(DIALOG_CONFIRM))}`);
 				}
@@ -775,7 +777,7 @@ export class Session {
 
 			if (!sameText(current, before)) {
 				refreshLatest();
-			} else if (retries < 2 && seen.size === 0 && visibleMs >= retryAtMs && document.visibilityState !== 'hidden') {
+			} else if (retries < 2 && dialogsSeen === 0 && visibleMs >= retryAtMs && document.visibilityState !== 'hidden') {
 				// The first click, made while the window was hidden, may have been swallowed (menu closed on blur).
 				retries++;
 				retryAtMs = visibleMs + 1500;
