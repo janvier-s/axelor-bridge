@@ -149,6 +149,15 @@ function toolbarButton(name: string): HTMLElement | undefined {
 	return [...document.querySelectorAll<HTMLElement>(TOOLBAR_BUTTON)].find((button) => button.textContent?.trim() === icon);
 }
 
+/** A wide toolbar renders `item:refresh` as a wrapper `div` around the real button: click the button. */
+function innerButton(item: HTMLElement | null | undefined): HTMLElement | undefined {
+	if (!item) {
+		return undefined;
+	}
+
+	return item.matches('button') ? item : item.querySelector<HTMLElement>('button') ?? item;
+}
+
 /**
  * Clicks a form toolbar action. `refresh` lives in the "more" menu: when the menu item is not rendered
  * yet, this opens the menu and returns false if the item still is not there (see `clickToolbarAsync`).
@@ -161,7 +170,7 @@ export function clickToolbar(icon: ToolbarIcon): boolean {
 			item = document.querySelector<HTMLElement>(TOOLBAR_ITEM('refresh'));
 		}
 
-		item?.click();
+		innerButton(item)?.click();
 		return Boolean(item);
 	}
 
@@ -181,7 +190,7 @@ export async function clickToolbarAsync(icon: ToolbarIcon, timeout = 1000): Prom
 	}
 
 	const item = await waitFor(() => document.querySelector<HTMLElement>(TOOLBAR_ITEM('refresh')) ?? undefined, timeout);
-	item?.click();
+	innerButton(item)?.click();
 	return Boolean(item);
 }
 

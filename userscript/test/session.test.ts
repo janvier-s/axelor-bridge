@@ -281,6 +281,26 @@ describe('Session', () => {
 		expect(typed(socket, 'reloaded')[0]).toEqual({type: 'reloaded', version: 7, text: `${LONG_TEXT}<!-- mine -->`});
 	});
 
+	it('reloadAndApply clicks the button inside a wrapper item:refresh (wide toolbar)', async () => {
+		setup();
+		record.version = 7;
+		record.xml = `${LONG_TEXT}<!-- server -->`;
+		const wrapper = document.createElement('div');
+		wrapper.dataset.testid = 'item:refresh';
+		wrapper.setAttribute('role', 'group');
+		const inner = document.createElement('button');
+		inner.dataset.testid = 'button';
+		inner.addEventListener('click', () => {
+			model.setValue(record.xml);
+		});
+		wrapper.append(inner);
+		document.body.append(wrapper);
+		const socket = await connect();
+		socket.receive({type: 'reloadAndApply', text: `${LONG_TEXT}<!-- mine -->`});
+		await waitFor(() => typed(socket, 'reloaded').length === 1);
+		expect(model.getValue()).toBe(`${LONG_TEXT}<!-- mine -->`);
+	});
+
 	it('reloadAndApply does not wait out the timeout when Monaco converts the line endings', async () => {
 		// Seen on AOS 9.1.15: a CRLF model stays CRLF when Axelor reloads an LF server text into it.
 		setup();
