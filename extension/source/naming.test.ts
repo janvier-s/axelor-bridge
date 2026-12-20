@@ -97,6 +97,7 @@ describe('recordRelPath', () => {
 describe('languageToExtension', () => {
 	test.each([
 		['xml', 'xml'],
+		['axelor-action-xml', 'xml'],
 		['groovy', 'groovy'],
 		['javascript', 'js'],
 		['html', 'html'],

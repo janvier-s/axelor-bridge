@@ -8,6 +8,8 @@ const MAX_FIELD = 40;
 
 const languageExtensions: Record<string, string> = {
 	xml: 'xml',
+	// Language id registered by the "Éditeur de code amélioré" userscript for Groovy inside action XML.
+	'axelor-action-xml': 'xml',
 	groovy: 'groovy',
 	javascript: 'js',
 	html: 'html',
