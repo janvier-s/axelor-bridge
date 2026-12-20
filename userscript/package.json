@@ -5,7 +5,8 @@
   "scripts": {
     "build": "node build.mjs",
     "test": "vitest run",
-    "lint": "tsc --noEmit -p ."
+    "lint": "tsc --noEmit -p .",
+    "sync-userscript": "npm run build && cp dist/axelor-vscode-bridge.user.js \"../../52.05-tampermonkey-scripts/Axelor ↔ VS Code bridge.user.js\""
   },
   "devDependencies": {
     "jsdom": "^25.0.1"
