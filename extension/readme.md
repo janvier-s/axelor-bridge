@@ -1,27 +1,40 @@
-# [![GhostText for VS Code](https://raw.githubusercontent.com/fregante/GhostText/main/promo/gt_banner-for-vscode.png)](https://github.com/fregante/GhostText-for-VSCode)
-Utilisez VS Code pour écrire dans votre navigateur. Tout ce que vous tapez dans l'éditeur est mis à jour instantanément dans le navigateur (et inversement).
+# Axelor Bridge
 
-## Téléchargement
+Modifiez le code d'Axelor Studio (actions Groovy, XML, JPQL, etc.) dans VS Code au lieu de l'éditeur du navigateur.
 
-[<img src="https://user-images.githubusercontent.com/1402241/226268562-aa1a02e3-d5ba-416d-865f-9a77fafb06bf.png" width="32" valign="middle"> Télécharger GhostText pour VS Code](https://marketplace.visualstudio.com/items?itemName=fregante.ghost-text)
+Axelor Bridge est un fork de [GhostText pour VS Code](https://github.com/fregante/GhostText-for-VSCode) de Federico Brigante. Il parle le même protocole que GhostText et y ajoute ce qu'il faut pour Axelor.
 
-[<img src="https://user-images.githubusercontent.com/1402241/228314682-70368137-4471-4048-9f79-6b55996cda44.png" width="32" valign="middle"> Télécharger GhostText pour VSCodium](https://open-vsx.org/extension/fregante/ghost-text)
+## Comment ça marche
 
+1. Installez cette extension dans VS Code.
+2. Installez le userscript « Axelor ↔ VS Code bridge » dans Tampermonkey (voir le guide d'installation).
+3. Dans Axelor, ouvrez une fiche avec un champ de code : le bouton **Modifier dans VS Code** apparaît sur l'éditeur.
+4. Le champ s'ouvre dans VS Code. Ce que vous tapez est envoyé à la page, et inversement.
 
-<img src="https://user-images.githubusercontent.com/1402241/226180991-5be2517c-ef2a-4884-8427-f4080ff0eac8.gif" alt="Démonstration">
+## Fonctions
 
-## Documentation
+- **Historique** : chaque état du champ est enregistré (Git local). Commandes `Axelor Bridge : Afficher l'historique` et `Axelor Bridge : Restaurer un instantané`.
+- **Enregistrer dans Axelor** (désactivé par défaut) : Cmd/Ctrl+S dans VS Code clique sur Enregistrer dans Axelor.
+- **Détection des enregistrements d'autres personnes** : VS Code vous prévient quand quelqu'un d'autre enregistre la fiche, avec un diff et « Recharger et appliquer ».
+- **Garde-fous** : un texte vide n'est jamais envoyé ; la suppression de plus de la moitié du code demande une confirmation.
+- Le serveur n'écoute que sur `127.0.0.1` et n'accepte que les origines Axelor autorisées.
 
-[<img src="https://raw.githubusercontent.com/fregante/GhostText/c33d6bf04089655043c14d3d0fd85c1df96ed49c/source/icons/icon48.png" width="24" valign="middle"> Site web de GhostText](https://ghosttext.fregante.com)
+## Réglages
 
-[<img src="https://raw.githubusercontent.com/iamcal/emoji-data/afaa1a027c7f9b6f8d4b15cf22cd1e70a4a7d577/img-apple-64/1f41b.png" width="24" valign="middle"> Suivi des bogues](https://github.com/fregante/GhostText/issues)
+| Réglage | Défaut | Rôle |
+| --- | --- | --- |
+| `axelorBridge.serverPort` | `4001` | Port du serveur local |
+| `axelorBridge.allowedOrigins` | `["http://localhost:8080"]` | Adresses Axelor autorisées |
+| `axelorBridge.saveToAxelor` | `false` | Enregistrer dans Axelor à chaque enregistrement du fichier |
+| `axelorBridge.pollSeconds` | `30` | Fréquence de détection des enregistrements d'autres personnes |
 
-## Dépôts
+## Important
 
-<a href="https://github.com/fregante/GhostText"><picture><source media="(prefers-color-scheme: dark)" srcset="https://user-images.githubusercontent.com/3369400/139447912-e0f43f33-6d9f-45f8-be46-2df5bbc91289.png"><img width="24" valign="middle" src="https://user-images.githubusercontent.com/3369400/139448065-39a229ba-4b06-434b-bc67-616e2ed80c8f.png"></picture> GhostText pour le navigateur</a>
+- Désactivez l'extension officielle GhostText : elle utilise le même port (4001).
+- `editor.formatOnSave` peut modifier le texte avant l'envoi à Axelor.
 
-<a href="https://github.com/fregante/GhostText-for-VSCode"><picture><source media="(prefers-color-scheme: dark)" srcset="https://user-images.githubusercontent.com/3369400/139447912-e0f43f33-6d9f-45f8-be46-2df5bbc91289.png"><img width="24" valign="middle" src="https://user-images.githubusercontent.com/3369400/139448065-39a229ba-4b06-434b-bc67-616e2ed80c8f.png"></picture> GhostText pour VS Code</a>
+Guide complet et code source : <https://github.com/janvier-s/wraithtext>
 
-Basé sur GhostText pour VS Code, par Federico Brigante.
+## Licence
 
-Based on GhostText for VS Code by Federico Brigante
+MIT. Basé sur GhostText pour VS Code, © Federico Brigante.

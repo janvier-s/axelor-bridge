@@ -1,15 +1,20 @@
 {
   "name": "axelor-bridge",
-  "displayName": "Axelor Bridge (GhostText fork)",
-  "version": "1.4.1",
+  "displayName": "Axelor Bridge",
+  "version": "0.1.0",
   "description": "Modifier le code d'Axelor Studio dans VS Code (d'après GhostText for VS Code de Federico Brigante)",
   "categories": [
     "Other"
   ],
-  "homepage": "https://ghosttext.fregante.com",
-  "bugs": "https://github.com/fregante/GhostText/issues",
-  "repository": "fregante/GhostText-for-VSCode",
-  "publisher": "TODO-publisher",
+  "homepage": "https://github.com/janvier-s/wraithtext#readme",
+  "bugs": {
+    "url": "https://github.com/janvier-s/wraithtext/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/janvier-s/wraithtext.git"
+  },
+  "publisher": "Janvier",
   "main": "./dist/extension.js",
   "scripts": {
     "build": "esbuild source/extension.ts --bundle --platform=node --external:vscode --outfile=dist/extension.js",
@@ -102,8 +107,15 @@
     "vscode": "^1.90.0"
   },
   "icon": "icon.png",
-  "sponsor": {
-    "url": "https://github.com/sponsors/fregante"
-  },
-  "license": "MIT"
+  "license": "MIT",
+  "keywords": [
+    "axelor",
+    "axelor studio",
+    "ghosttext",
+    "monaco",
+    "groovy"
+  ],
+  "author": {
+    "name": "Janvier"
+  }
 }
