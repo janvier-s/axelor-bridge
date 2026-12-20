@@ -34,4 +34,22 @@ describe('isAllowedOrigin', () => {
 	it('ignores a trailing slash in the allow-list', () => {
 		expect(isAllowedOrigin('https://erp.example.com', ['https://erp.example.com/'])).toBe(true);
 	});
+
+	describe('wildcard entries', () => {
+		const wild = ['https://*.aos.pok.biz'];
+
+		it('matches subdomains over the same scheme', () => {
+			expect(isAllowedOrigin('https://prod.aos.pok.biz', wild)).toBe(true);
+			expect(isAllowedOrigin('https://aos-maquette-a.aos.pok.biz', wild)).toBe(true);
+		});
+
+		it('rejects the bare domain, other schemes, other ports and lookalikes', () => {
+			expect(isAllowedOrigin('https://aos.pok.biz', wild)).toBe(false);
+			expect(isAllowedOrigin('http://prod.aos.pok.biz', wild)).toBe(false);
+			expect(isAllowedOrigin('https://prod.aos.pok.biz:8443', wild)).toBe(false);
+			expect(isAllowedOrigin('https://prod.aos.pok.biz.evil.com', wild)).toBe(false);
+			expect(isAllowedOrigin('https://evilaos.pok.biz', wild)).toBe(false);
+			expect(isAllowedOrigin('https://x.aos.pok.mobi', wild)).toBe(false);
+		});
+	});
 });

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Origines autorisées par défaut : `https://*.aos.pok.biz` et `https://*.aos.pok.mobi` (les sous-domaines génériques `https://*.exemple.com` sont acceptés).
+
 ## 0.1.0
 
 Première version. Fork de GhostText pour VS Code 1.4.1 :

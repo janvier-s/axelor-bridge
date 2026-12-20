@@ -1,7 +1,7 @@
 {
   "name": "axelor-bridge",
   "displayName": "Axelor Bridge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Modifier le code d'Axelor Studio dans VS Code (d'après GhostText for VS Code de Federico Brigante)",
   "categories": [
     "Other"
@@ -70,9 +70,11 @@
             "type": "string"
           },
           "default": [
-            "http://localhost:8080"
+            "http://localhost:8080",
+            "https://*.aos.pok.biz",
+            "https://*.aos.pok.mobi"
           ],
-          "description": "Origines Axelor autorisées"
+          "description": "Origines Axelor autorisées. Un sous-domaine générique est accepté : https://*.exemple.com"
         },
         "axelorBridge.saveToAxelor": {
           "type": "boolean",

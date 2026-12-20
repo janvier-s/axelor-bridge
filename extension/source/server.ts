@@ -10,7 +10,7 @@ let server: http.Server | undefined;
 export const ORIGIN_REJECTED = 4003;
 
 function getAllowedOrigins(): string[] {
-	return vscode.workspace.getConfiguration('axelorBridge').get<string[]>('allowedOrigins', ['http://localhost:8080']);
+	return vscode.workspace.getConfiguration('axelorBridge').get<string[]>('allowedOrigins', ['http://localhost:8080', 'https://*.aos.pok.biz', 'https://*.aos.pok.mobi']);
 }
 
 function getPort() {
