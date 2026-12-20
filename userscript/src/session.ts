@@ -794,7 +794,7 @@ export class Session {
 				loggedSecond = second;
 				loggedAt = now;
 				log('wait', `visible=${second}s`, `hidden=${document.visibilityState === 'hidden'}`, `editor=${this.editorPresent()}`,
-					`equal=${current === server.text}`, `normalised=${sameText(current, server.text)}`, `changed=${!sameText(current, before)}`, `latest=v${latest.version}`);
+					`equal=${current === server.text}`, `normalised=${sameText(current, server.text)}`, `changed=${!sameText(current, before)}`, `latest=v${latest.version}`, `net=[${netSince()}]`);
 			}
 
 			return undefined;
