@@ -138,8 +138,8 @@ function ensureStyles() {
 	const style = document.createElement('style');
 	style.setAttribute(ATTRIBUTE, STYLE_ID);
 	style.textContent = `
-${BUTTON_SELECTOR}[data-state="idle"]:hover { background: var(--bs-tertiary-bg, rgba(127,127,127,.25)) !important; }
-${BUTTON_SELECTOR}:focus-visible { outline: 1px solid currentColor; outline-offset: 1px; }
+${BUTTON_SELECTOR}[data-state="idle"]:is(:hover, :focus-visible) { background: var(--bs-tertiary-bg, rgba(127,127,127,.25)) !important; }
+${BUTTON_SELECTOR}:focus-visible { outline: 2px solid var(--bs-body-color, currentColor); outline-offset: 2px; }
 ${BUTTON_SELECTOR}[data-state="connecting"] { cursor: progress !important; }
 `;
 	document.head.append(style);
