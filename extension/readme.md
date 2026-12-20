@@ -33,7 +33,7 @@ Axelor Bridge est un fork de [GhostText pour VS Code](https://github.com/fregant
 - Désactivez l'extension officielle GhostText : elle utilise le même port (4001).
 - `editor.formatOnSave` peut modifier le texte avant l'envoi à Axelor.
 
-Guide complet et code source : <https://github.com/janvier-s/wraithtext>
+Guide complet et code source : <https://github.com/janvier-s/axelor-bridge>
 
 ## Licence
 
