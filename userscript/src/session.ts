@@ -687,6 +687,10 @@ export class Session {
 		const dialogsBefore = new Set(openDialogs());
 		const clicked = await clickToolbarAsync('refresh');
 		log('refresh clicked', clicked ? 'ok' : 'not found');
+		const clickedAt = performance.now();
+		const item = document.querySelector<HTMLElement>('[data-testid="item:refresh"]');
+		log('refresh item', item ? `${item.tagName} html=${item.outerHTML.slice(0, 250)}` : 'gone');
+		const netSince = () => performance.getEntriesByType('resource').filter((e) => e.startTime >= clickedAt && /ws\//.test(e.name)).map((e) => e.name.replace(/^.*\/ws\//, '')).join(',');
 		if (!clicked) {
 			showDiagnostic('Action Actualiser d\'Axelor introuvable ; rechargez la fiche manuellement. [raison : actualiser introuvable]');
 			return;
