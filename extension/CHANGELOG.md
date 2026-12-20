@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- Les fichiers du champ « action XML » avec l'éditeur amélioré sont enregistrés en `.xml` (et non `.xml.txt`).
+- Les domaines nus `https://aos.pok.biz` et `https://aos.pok.mobi` sont autorisés par défaut.
+
 ## 0.1.1
 
 - Origines autorisées par défaut : `https://*.aos.pok.biz` et `https://*.aos.pok.mobi` (les sous-domaines génériques `https://*.exemple.com` sont acceptés).

@@ -8,6 +8,8 @@
 // @match        http://127.0.0.1:*/*
 // @match        https://*.aos.pok.biz/*
 // @match        https://*.aos.pok.mobi/*
+// @match        https://aos.pok.biz/*
+// @match        https://aos.pok.mobi/*
 // @grant        none
 // @run-at       document-idle
 // ==/UserScript==

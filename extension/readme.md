@@ -24,7 +24,7 @@ Axelor Bridge est un fork de [GhostText pour VS Code](https://github.com/fregant
 | Réglage | Défaut | Rôle |
 | --- | --- | --- |
 | `axelorBridge.serverPort` | `4001` | Port du serveur local |
-| `axelorBridge.allowedOrigins` | `["http://localhost:8080", "https://*.aos.pok.biz", "https://*.aos.pok.mobi"]` | Adresses Axelor autorisées |
+| `axelorBridge.allowedOrigins` | `["http://localhost:8080", "https://*.aos.pok.biz", "https://*.aos.pok.mobi", "https://aos.pok.biz", "https://aos.pok.mobi"]` | Adresses Axelor autorisées |
 | `axelorBridge.saveToAxelor` | `false` | Enregistrer dans Axelor à chaque enregistrement du fichier |
 | `axelorBridge.pollSeconds` | `30` | Fréquence de détection des enregistrements d'autres personnes |
 
