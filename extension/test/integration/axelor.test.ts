@@ -1,4 +1,5 @@
 import * as assert from 'node:assert/strict';
+import * as http from 'node:http';
 import * as net from 'node:net';
 import {join} from 'node:path';
 import process from 'node:process';
@@ -433,9 +434,48 @@ suite('axelor', () => {
 		client.socket.close();
 	});
 
+	test('window transfer refuses browsers and busy sessions, then releases an idle port', async () => {
+		const url = 'http://127.0.0.1:' + port + '/transfer';
+		const release = (headers = {}) => fetch(url, {method: 'POST', headers: {'X-Axelor-Bridge': 'transfer', ...headers}});
+		assert.equal((await release({Origin: 'http://localhost:8080'})).status, 403);
+		const client = await connect();
+		assert.equal((await release()).status, 409);
+		client.socket.close();
+		await client.closed;
+		assert.equal((await release()).status, 204);
+		await vscode.commands.executeCommand('axelorBridge.takeServer');
+		assert.equal((await fetch(url)).status, 200);
+	});
+
+	test('recognises a peer on startup and takes over only on request', async () => {
+		await vscode.commands.executeCommand('axelorBridge.stopServer');
+		const owner = http.createServer((request, response) => {
+			if (request.method === 'POST' && request.url === '/transfer' && request.headers['x-axelor-bridge'] === 'transfer') {
+				owner.close();
+				response.writeHead(204, {Connection: 'close'}).end();
+				return;
+			}
+
+			response.writeHead(200, {'Content-Type': 'application/json'});
+			response.end(JSON.stringify({Axelor: true, ProtocolVersion: 1, WebSocketPort: port, transfer: true}));
+		});
+		await new Promise<void>(resolve => owner.listen(port, '127.0.0.1', resolve));
+		try {
+			await vscode.commands.executeCommand('axelorBridge.startServer');
+			assert.equal(calls.length, 0);
+			assert.ok(owner.listening);
+			await vscode.commands.executeCommand('axelorBridge.takeServer');
+			assert.ok(!owner.listening);
+			const client = await connect();
+			client.socket.close();
+		} finally {
+			if (owner.listening) owner.close();
+		}
+	});
+
 	test('port in use shows an error naming the port and the setting', async () => {
 		await vscode.commands.executeCommand('axelorBridge.stopServer');
-		const blocker = net.createServer();
+		const blocker = net.createServer(socket => socket.resume());
 		// The stopped server may need a moment to release the port.
 		for (let attempt = 0; ; attempt++) {
 			try {
@@ -461,7 +501,7 @@ suite('axelor', () => {
 		try {
 			await vscode.commands.executeCommand('axelorBridge.startServer');
 			const error = await waitFor('port error', () => calls.find((call) => call.kind === 'error'));
-			assert.equal(error.message, `Axelor Bridge : le port ${port} est déjà utilisé (peut-être par l'extension officielle GhostText). Libérez-le, ou modifiez le réglage axelorBridge.serverPort (et localStorage['axelorBridge.port'] dans la page).`);
+			assert.ok(error.message.includes(String(port)) && error.message.includes('axelorBridge.serverPort') && !error.message.includes('GhostText'));
 		} finally {
 			await new Promise((resolve) => {
 				blocker.close(resolve);

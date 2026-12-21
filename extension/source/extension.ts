@@ -12,7 +12,7 @@ import * as codelens from './codelens.js';
 import {History} from './history.js';
 import {ghostTextRelPath, recordRelPath} from './naming.js';
 import {browserText, documents, sendToBrowser, type Field} from './state.js';
-import {Eaddrinuse, startServer, stopServer} from './server.js';
+import {Eaddrinuse, peer, startServer, stopServer} from './server.js';
 import {registerCommand, type Subscriptions} from './vscode.js';
 
 export {sendToBrowser} from './state.js';
@@ -348,12 +348,29 @@ function isRevert(field: Field, event: vscode.TextDocumentChangeEvent): boolean 
 }
 
 /** Starts (or restarts) the server; a taken port or any other failure is shown, never thrown. */
-async function start(subscriptions: Subscriptions) {
+function hasOpenFiles() {
+	const prefix = filesRoot().toString() + '/';
+	return documents.size > 0 || vscode.workspace.textDocuments.some(doc =>
+		doc.uri.toString().startsWith(prefix) && (doc.isDirty || existingViewColumn(doc.uri) !== undefined));
+}
+
+async function start(subscriptions: Subscriptions, transfer = false): Promise<void> {
 	try {
-		await startServer(subscriptions, openConnection);
+		await startServer(subscriptions, hasOpenFiles, openConnection);
+		if (transfer) void vscode.window.setStatusBarMessage('Axelor Bridge actif dans cette fenêtre.', 5000);
 	} catch (error: unknown) {
 		if (error instanceof Eaddrinuse) {
-			void axelor.ui.showErrorMessage(`Axelor Bridge : le port ${error.port} est déjà utilisé (peut-être par l'extension officielle GhostText). Libérez-le, ou modifiez le réglage axelorBridge.serverPort (et localStorage['axelorBridge.port'] dans la page).`);
+			const status = await peer(error.port, transfer);
+			if (status === 'released') return start(subscriptions);
+			if (status === 'waiting') {
+				void vscode.window.setStatusBarMessage('Axelor Bridge actif dans une autre fenêtre. Utilisez « Recevoir dans cette fenêtre » pour changer.', 8000);
+			} else if (status === 'busy') {
+				void vscode.window.showWarningMessage('Fermez les fichiers et connexions Axelor de l’autre fenêtre avant le transfert.');
+			} else if (status === 'legacy') {
+				void vscode.window.showWarningMessage('Arrêtez le serveur de l’ancienne extension dans l’autre fenêtre, puis réessayez.');
+			} else {
+				void axelor.ui.showErrorMessage('Axelor Bridge : le port ' + error.port + ' est occupé. Vérifiez axelorBridge.serverPort et axelorBridge.port dans le navigateur.');
+			}
 			return;
 		}
 
@@ -404,6 +421,7 @@ function registerListeners(subscriptions: Subscriptions) {
 	vscode.window.onDidChangeTextEditorSelection(onLocalSelection, ...setup);
 	vscode.workspace.onDidChangeTextDocument(onLocalEdit, ...setup);
 	registerCommand('axelorBridge.disconnect', onDisconnectCommand, subscriptions);
+	registerCommand('axelorBridge.takeServer', () => start(subscriptions, true), subscriptions);
 	registerCommand('axelorBridge.stopServer', stopServer, subscriptions);
 	registerCommand(
 		'axelorBridge.startServer',

@@ -28,6 +28,11 @@
   "contributes": {
     "commands": [
       {
+        "command": "axelorBridge.takeServer",
+        "title": "Axelor Bridge : Recevoir dans cette fenêtre",
+        "enablement": "!axelorBridge.server"
+      },
+      {
         "command": "axelorBridge.startServer",
         "title": "Axelor Bridge : Démarrer le serveur",
         "enablement": "!axelorBridge.server"

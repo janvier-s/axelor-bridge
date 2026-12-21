@@ -42,7 +42,7 @@ describe('clickToolbar', () => {
 	it('clicks the verified toolbar item and reports a missing one', () => {
 		document.body.append(toolbarFixture(['new', 'save', 'back']));
 		const clicks: string[] = [];
-		document.body.addEventListener('click', (event) => {
+		document.body.firstElementChild!.addEventListener('click', (event) => {
 			clicks.push((event.target as HTMLElement).closest('[data-testid^="item:"]')!.getAttribute('data-testid')!);
 		});
 		expect(clickToolbar('save')).toBe(true);

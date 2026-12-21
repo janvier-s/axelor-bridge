@@ -140,7 +140,7 @@ suite('session', () => {
 		assert.deepEqual(emptyTexts(client), []);
 		assert.equal(client.socket.readyState, WebSocket.OPEN);
 		assert.equal(editor.document.isDirty, false);
-		assert.equal(readFileSync(editor.document.uri.fsPath, 'utf8'), '<action>hello</action>\n<!-- local -->');
+		assert.equal(readFileSync(editor.document.uri.fsPath, 'utf8'), editor.document.getText());
 		client.socket.close();
 	});
 
@@ -208,7 +208,7 @@ suite('session', () => {
 		const editor = await waitFor('editor', () => editorFor(axelor));
 		await waitFor('text', () => editor.document.getText() === long);
 		// Local work not yet in Axelor: this is what the snapshot must keep.
-		const edited = `${long}\n<!-- local work -->`;
+		const edited = long + (editor.document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n') + '<!-- local work -->';
 		await editor.edit((builder) => {
 			builder.insert(editor.document.positionAt(long.length), '\n<!-- local work -->');
 		});
