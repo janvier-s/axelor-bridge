@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Une commande permet de transférer le serveur entre deux fenêtres quand le pont est libre.
+- Ctrl+Espace et le survol utilisent le moteur partagé avec l’éditeur autonome. F12 retrouve les déclarations locales simples.
+- La commande d’aperçu affiche jusqu’à dix lignes à la demande. Utilisez le script du pont 0.3.0 pour l’assistance et l’aperçu.
+
 ## 0.2.1
 
 - Bouton du navigateur : survol et clic plus discrets, aux couleurs du thème.

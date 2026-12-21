@@ -28,6 +28,14 @@ Sans le premier réglage, le bouton n'apparaît pas. Sans le second, VS Code ref
 - **Garde-fous** : un texte vide n'est jamais envoyé ; la suppression de plus de la moitié du code demande une confirmation.
 - Le serveur n'écoute que sur `127.0.0.1` et n'accepte que les origines Axelor autorisées.
 
+## Assistance dans VS Code
+
+Installez ensemble l’extension et le script du pont en version 0.3.0. Dans un fichier Groovy ou XML connecté, utilisez Ctrl+Espace ou tapez un point après `__repo__(SaleOrder).all()`. Les suggestions incluent les méthodes, les champs accessibles, les relations, les extraits et les attributs XML. Le moteur reconnaît le Groovy dans les blocs CDATA des scripts Groovy. Survolez `__repo__` pour afficher l’aide. F12 recherche les déclarations locales simples, par exemple `def commande`, dans le fichier actif.
+
+La commande **Axelor Bridge : Aperçu des données** propose un modèle puis un champ simple, ou l’identifiant seul. Elle affiche jusqu’à dix lignes en lecture seule. La page effectue les requêtes avec sa session. Le pont ne conserve pas les lignes de l’aperçu. Les champs masqués, sensibles, chiffrés, volumineux et relationnels sont exclus de ce choix.
+
+La première fenêtre écoute sur le port configuré. Fermez les fichiers et connexions du pont dans cette fenêtre, puis lancez **Axelor Bridge : Recevoir dans cette fenêtre** dans la fenêtre voulue. Avec une ancienne version, utilisez **Arrêter le serveur** dans la première fenêtre puis **Démarrer le serveur** dans la seconde.
+
 ## Réglages
 
 | Réglage | Défaut | Rôle |
@@ -39,7 +47,7 @@ Sans le premier réglage, le bouton n'apparaît pas. Sans le second, VS Code ref
 
 ## Important
 
-- Désactivez l'extension officielle GhostText : elle utilise le même port (4001).
+- Si un autre programme occupe le port, choisissez le même port libre dans le navigateur et dans VS Code.
 - `editor.formatOnSave` peut modifier le texte avant l'envoi à Axelor.
 
 Guide d'installation complet : <https://github.com/janvier-s/axelor-bridge/blob/main/docs/install.md>

@@ -87,7 +87,7 @@ export const textMessage = (text: string, axelor?: AxelorMeta) => ({
 export function editorFor(axelor: AxelorMeta): vscode.TextEditor | undefined {
 	return vscode.window.visibleTextEditors.find((editor) =>
 		editor.document.uri.scheme === 'file'
-		&& editor.document.uri.path.endsWith(`/${axelor.id}-${axelor.recordName}.${axelor.field}.xml`));
+		&& editor.document.uri.path.endsWith(`/${axelor.id}-${axelor.recordName}.${axelor.field}.${axelor.language}`));
 }
 
 export const typed = (client: Client, type: string) => client.received.filter((message) => message.type === type);

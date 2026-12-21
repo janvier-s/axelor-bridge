@@ -16,10 +16,7 @@ remettre à la fin.
    Le script lance `vsce package --no-dependencies`. Le drapeau est obligatoire : l'extension est
    empaquetée par esbuild, et sans lui vsce parcourt le workspace npm et échoue
    (`invalid relative path: extension/../...`).
-2. VS Code : `code --install-extension dist/axelor-bridge-<version>.vsix`. Désactivez l'extension
-   officielle GhostText, ou définissez `axelorBridge.serverPort` sur un autre port (les deux
-   utilisent 4001 par défaut ; si le port est pris, VS Code affiche une erreur nommant le port et le
-   réglage). L'extension écoute uniquement sur `127.0.0.1` (pas sur les autres interfaces réseau) ;
+2. VS Code : `code --install-extension dist/axelor-bridge-<version>.vsix`. Si un autre programme utilise le port, configurez un port libre dans les deux outils. L'extension écoute uniquement sur `127.0.0.1` (pas sur les autres interfaces réseau) ;
    la page se connecte à `http://127.0.0.1:<port>`.
 3. Navigateur : installez `userscript/dist/axelor-vscode-bridge.user.js` dans Tampermonkey. Ajoutez
    l'adresse de votre serveur dans Tampermonkey : ouvrez le script, onglet **Paramètres** →
@@ -148,3 +145,11 @@ marquées « relancé »).
    seule ».
 2. Les fins de ligne mixtes d'une même fiche sont uniformisées (CRLF si le texte en contient) dès que
    le texte passe par VS Code.
+
+## Assistance et fenêtres
+
+1. Vérifiez le script autonome seul avec VS Code fermé. Dans un éditeur Groovy, tapez `__repo__(` puis Ctrl+Espace. Désactivez ensuite l’éditeur autonome et chargez le pont seul.
+2. Ouvrez deux fenêtres VS Code. La seconde doit reconnaître la première sans erreur. Vérifiez que le transfert est refusé avec un fichier relié, puis accepté après fermeture des connexions et fichiers du pont.
+3. Dans un fichier relié, vérifiez les suggestions Groovy et XML, l’aide au survol, F12 sur une variable locale et l’aperçu limité à dix lignes. Répétez en thème clair et sombre. Vérifiez que les menus restent absents des impressions.
+4. Contrôlez un fichier ordinaire sans connexion. Le pont ne doit lui proposer aucune suggestion.
+5. Pour revenir en arrière, restaurez les versions précédentes du script et de l’extension, puis rechargez les fenêtres et la page.

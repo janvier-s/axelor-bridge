@@ -388,6 +388,26 @@ async function fields(name) {
   });
 }
 
+export async function previewFields(name) {
+  return (await fields(name)).filter(f=>f.name!=='id' && !f.large && !f.target &&
+    /^(STRING|BOOLEAN|INTEGER|LONG|DOUBLE|DECIMAL|DATE|TIME|DATETIME|ENUM)$/.test(f.type));
+}
+
+export async function previewRows(name,key,raw='',offset=0,signal) {
+  if (!(await models()).includes(name) || (key && !(await previewFields(name)).some(f=>f.name===key))) {
+    throw Error('Modèle ou champ inaccessible.');
+  }
+  const names = key ? ['id',key] : ['id'];
+  const data = raw ? {_domain:'self.id = :axpId',_domainContext:{axpId:Number(raw)}} : {};
+  const result = await api('rest/'+encodeURIComponent(name)+'/search',{
+    fields:names,limit:raw?1:10,offset,sortBy:['id'],data
+  },signal);
+  if (!Array.isArray(result.data ?? [])) throw Error('Format de résultat inattendu.');
+  const rows=(result.data || []).slice(0,10).filter(r=>r && (!raw || String(r.id)===raw));
+  const scalar = value => ['number','string','boolean'].includes(typeof value) ? String(value).slice(0,240) : '–';
+  return {names,total:result.total,rows:rows.map(r=>names.map(k=>scalar(r[k])))};
+}
+
 const variables = {
   __user__:'Utilisateur connecté. Dans un action-script, utilisez $request.getUser().',
   __id__:'Identifiant courant, si le contexte le fournit.',
@@ -819,7 +839,7 @@ function cursorRepo(ed) {
   return match && !/\n\s*[^.\s?]/.test(match[2]) ? match[1] : '';
 }
 
-function createProvider(L) {
+function createProvider(L, bridge=false) {
   const K = L.CompletionItemKind;
   function snippet(label,body,detail,kind=K.Snippet) {
     return {label, kind, detail,
@@ -1077,7 +1097,7 @@ function createProvider(L) {
           variables[name] && mode==='groovy' && model.getLanguageId()!==GROOVY_LANG ?
             'Variable de contexte non garantie dans un action-script.' : '';
         const live = name==='__user__' || (name==='$request' && ['user','getUser'].includes(a[2]));
-        const hint = live?'Maintenez Alt avant le survol pour voir votre session.':note;
+        const hint = bridge ? (note===previewHint?'Utilisez la commande Axelor Bridge : Aperçu des données.':note) : live?'Maintenez Alt avant le survol pour voir votre session.':note;
         const contents = [{value:'\x60'+a[0]+'\x60\n\n'+desc+(hint?'\n\n'+hint:'')}];
         if (live && alt) return userHover(contents,token);
         return {contents};

@@ -7,6 +7,7 @@ import * as vscode from 'vscode';
 import {type WebSocket} from 'ws';
 import {parseMessage, type Selection, type TextMessage} from '../../shared/protocol.js';
 import {checkChange, eolOf, sameText} from '../../shared/rules.js';
+import * as assistance from './assistance.js';
 import * as axelor from './axelor.js';
 import * as codelens from './codelens.js';
 import {History} from './history.js';
@@ -180,6 +181,7 @@ function openConnection(socket: WebSocket) {
 	let queue = Promise.resolve();
 
 	socket.on('close', () => {
+		assistance.forget(socket);
 		if (!field) {
 			return;
 		}
@@ -199,6 +201,7 @@ function openConnection(socket: WebSocket) {
 		}
 
 		if ('type' in message) {
+			if (message.type === 'assisted') return assistance.receive(socket, message);
 			// Typed Axelor messages only make sense once the record's file is open.
 			if (field) {
 				await axelor.handleTypedMessage(field, message);
@@ -223,6 +226,7 @@ function openConnection(socket: WebSocket) {
 
 		if (!field.sockets.has(socket)) {
 			field.sockets.add(socket);
+			if (message.axelor && message.assistance === true) assistance.enableAssistance(socket);
 			axelor.sendConfig(socket);
 		}
 
@@ -406,6 +410,7 @@ function onLocalEdit(event: vscode.TextDocumentChangeEvent) {
 function registerListeners(subscriptions: Subscriptions) {
 	const setup = [null, subscriptions] as const;
 
+	assistance.activate(subscriptions, filesRoot());
 	codelens.activate(subscriptions);
 	axelor.activate(subscriptions, {
 		history,

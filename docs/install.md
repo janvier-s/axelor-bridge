@@ -3,7 +3,7 @@
 ## 1. Extension VS Code
 
 1. Dans VS Code, ouvrez l'onglet Extensions (Cmd+Shift+X).
-2. **Désactivez GhostText** s'il est installé : les deux utilisent le port 4001.
+2. Si un autre service utilise déjà le port 4001, choisissez un port libre pour le pont.
 3. Cherchez « Axelor Bridge » (éditeur : Janvier) et cliquez sur Installer.
 4. Le serveur démarre à l'ouverture de VS Code. Sinon, ouvrez la palette (Cmd+Shift+P) et lancez `Axelor Bridge : Démarrer le serveur`.
 
@@ -22,6 +22,14 @@
 3. Pour enregistrer dans Axelor depuis VS Code, activez `axelorBridge.saveToAxelor`, puis faites Cmd+S.
 4. Si quelqu'un d'autre enregistre la fiche, VS Code l'affiche : « Afficher le diff » ou « Recharger et appliquer ».
 
+## Assistance dans VS Code
+
+Installez ensemble l’extension et le script du pont en version 0.3.0. Dans un fichier Groovy ou XML connecté, utilisez Ctrl+Espace ou tapez un point après `__repo__(SaleOrder).all()`. Les suggestions incluent les méthodes, les champs accessibles, les relations, les extraits et les attributs XML. Le moteur reconnaît le Groovy dans les blocs CDATA des scripts Groovy. Survolez `__repo__` pour afficher l’aide. F12 recherche les déclarations locales simples, par exemple `def commande`, dans le fichier actif.
+
+La commande **Axelor Bridge : Aperçu des données** propose un modèle puis un champ simple, ou l’identifiant seul. Elle affiche jusqu’à dix lignes en lecture seule. La page effectue les requêtes avec sa session. Le pont ne conserve pas les lignes de l’aperçu. Les champs masqués, sensibles, chiffrés, volumineux et relationnels sont exclus de ce choix.
+
+La première fenêtre écoute sur le port configuré. Fermez les fichiers et connexions du pont dans cette fenêtre, puis lancez **Axelor Bridge : Recevoir dans cette fenêtre** dans la fenêtre voulue. Avec une ancienne version, utilisez **Arrêter le serveur** dans la première fenêtre puis **Démarrer le serveur** dans la seconde.
+
 ## À savoir
 
 - `editor.formatOnSave` modifie le texte à l'enregistrement : désactivez-le pour ces fichiers si besoin.
@@ -30,6 +38,6 @@
 
 ## Dépannage
 
-- « VS Code est injoignable » : le serveur n'est pas démarré, ou l'extension officielle GhostText occupe le port.
+- « VS Code est injoignable » : vérifiez que le serveur écoute et que les deux ports correspondent.
 - Le bouton n'apparaît pas : vérifiez que Tampermonkey exécute le script sur cette adresse (correspondances utilisateur).
 - La console du navigateur (Cmd+Option+J) affiche les étapes avec le préfixe `[Axelor ↔ VS Code]`.

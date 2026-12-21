@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Axelor – Éditeur de code amélioré
 // @namespace    axelor-codeeditor-plus
-// @version      1.6.0
+// @version      1.6.1
 // @license      MIT
 // @description  Monaco pour Axelor : Groovy et XML, extraits, autocomplétion des méthodes, requêtes, variables et attributs XML, aide et aperçu des données à la demande.
 // @match        http://localhost:*/*

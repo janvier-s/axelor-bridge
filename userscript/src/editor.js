@@ -1,4 +1,4 @@
-import {GROOVY_LANG, ACTION_XML_LANG, GROOVY_KEYWORDS, GROOVY_LITERALS, GROOVY_TYPES, tokenizer, watch, providers, GROOVY_SNIPPETS, xmlSnippets, help, cursorRepo, contexts, fields, models, api, clearCatalog, resolveModel, simple, setAlt} from './engine.js';
+import {GROOVY_LANG, ACTION_XML_LANG, GROOVY_KEYWORDS, GROOVY_LITERALS, GROOVY_TYPES, tokenizer, watch, providers, GROOVY_SNIPPETS, xmlSnippets, help, cursorRepo, contexts, previewFields, previewRows, models, api, clearCatalog, resolveModel, simple, setAlt} from './engine.js';
 
 // ---------------------------------------------------------------------------
 // Réglages communs aux champs Monaco d’Axelor.
@@ -212,7 +212,7 @@ function about(panel,trigger) {
   dlg.setAttribute('aria-label','À propos de l’éditeur de code amélioré');
   const head = el('header');
   head.append(icon('code'),el('strong','','Éditeur de code amélioré'),
-    el('small','','v1.6.0'),tool('close','Fermer',()=>dlg.close()));
+    el('small','','v1.6.1'),tool('close','Fermer',()=>dlg.close()));
   const guide = el('div','axp-guide');
   function entry(title,description) {
     guide.append(el('strong','',title),el('p','',description));
@@ -412,10 +412,9 @@ function inspectData(panel,trigger,ed) {
     const seq = generation;
     note.textContent = 'Chargement des champs…';
     try {
-      const fs = await fields(name);
+      const available = await previewFields(name);
       if (generation!==seq) return;
-      columns = fs.filter(f=>f.name!=='id' && !f.large && !f.target &&
-        /^(STRING|BOOLEAN|INTEGER|LONG|DOUBLE|DECIMAL|DATE|TIME|DATETIME|ENUM)$/.test(f.type));
+      columns = available;
       for (const f of columns) field.append(option(f.name,f.name+' · '+f.label));
       field.value=columns.find(f=>f.primary)?.name || '';
       note.textContent = 'Cliquez sur Afficher pour lire jusqu’à 10 lignes.';
@@ -441,21 +440,15 @@ function inspectData(panel,trigger,ed) {
     }
     const seq = generation;
     controller = new AbortController();
-    const names = key ? ['id',key] : ['id'];
-    const data = raw ? {_domain:'self.id = :axpId',_domainContext:{axpId:Number(raw)}} : {};
     try {
-      const j = await api('rest/'+encodeURIComponent(name)+'/search',{
-        fields:names,limit:raw?1:10,offset:start,sortBy:['id'],data
-      },controller.signal);
+      const {names,rows,total}=await previewRows(name,key,raw,start,controller.signal);
       if (generation!==seq || !dlg.open) return;
-      if (!Array.isArray(j.data ?? [])) throw Error('Format de résultat inattendu.');
-      const rows=(j.data || []).slice(0,10).filter(r=>r && (!raw || String(r.id)===raw));
       offset=start;
       note.textContent=rows.length?'Lignes '+(start+1)+' à '+(start+rows.length)+
-        (Number.isFinite(j.total)?' sur '+j.total:''):'Aucun enregistrement accessible.';
-      if (rows.length) table(names,rows.map(r=>names.map(k=>r[k])));
+        (Number.isFinite(total)?' sur '+total:''):'Aucun enregistrement accessible.';
+      if (rows.length) table(names,rows);
       prev.disabled=!start;
-      next.disabled=raw!=='' || (Number.isFinite(j.total) ? start+10>=j.total : rows.length<10);
+      next.disabled=raw!=='' || (Number.isFinite(total) ? start+10>=total : rows.length<10);
       footer.hidden=prev.disabled && next.disabled;
     } catch (e) { if (generation===seq) note.textContent=e.message; }
   }

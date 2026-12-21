@@ -9,6 +9,8 @@ import {
 import {
 	diagnose, LocalNetworkBlockedError, localNetworkDenied, MonacoMissingError, NotBridgeError,
 } from './diagnostics.js';
+import {assist} from './assistance.js';
+import {clearCatalog} from './engine.js';
 import {excerpt, log} from './log.js';
 import {showDiagnostic, toast} from './ui.js';
 
@@ -176,6 +178,7 @@ export class Session {
 			socket.close();
 		}
 
+		clearCatalog();
 		this.setState('closed');
 	}
 
@@ -424,6 +427,7 @@ export class Session {
 	private sendText() {
 		this.syncedText = this.currentText();
 		this.send({
+			assistance: true,
 			title: document.title,
 			url: window.location.href,
 			syntax: detectLanguage(this.currentText(), this.info?.language ?? 'plaintext'),
@@ -453,6 +457,19 @@ export class Session {
 
 	private handleTyped(message: VsCodeMessage) {
 		switch (message.type) {
+			case 'assist': {
+				// Wait for earlier text edits, but never block typing or saves on metadata requests.
+				const socket = this.socket;
+				void this.queue.then(async () => {
+					if (socket !== this.socket || this.state !== 'connected') return;
+					const text = this.currentText();
+					const result = await assist(message, text, this.info?.language ?? 'plaintext')
+						.catch(() => ({type: 'assisted' as const, id: message.id, items: [], failed: true}));
+					if (socket === this.socket && this.state === 'connected' && text === this.currentText()) this.send(result);
+				});
+				break;
+			}
+
 			case 'config': {
 				// `saveToAxelor` is informational here: the extension decides whether to send `save`.
 				this.pollSeconds = message.pollSeconds;

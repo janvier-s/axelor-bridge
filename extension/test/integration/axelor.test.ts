@@ -434,6 +434,61 @@ suite('axelor', () => {
 		client.socket.close();
 	});
 
+	test('connected document offers snippets, hover and local definitions', async () => {
+		const client = await connect();
+		const info = {...meta(), language: 'groovy'};
+		client.send({...textMessage('def person = __user__\nperson.', info), assistance: true});
+		const editor = await waitFor('connected', () => editorFor(info));
+		const uri = editor.document.uri;
+		const pending = vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', uri, new vscode.Position(1, 7));
+		const request = await waitFor('completion', () => typed(client, 'assist').find(m => m.op === 'complete'), 3000);
+		client.send({type: 'assisted', id: request.id, items: [{label: 'getTeam', kind: 'Method', insertText: 'getTeam()', snippet: true, start: 7, end: 7}]});
+		const result = await pending;
+		assert.ok(result.items.some(item => item.label === 'getTeam' && item.insertText instanceof vscode.SnippetString));
+		const hover = vscode.commands.executeCommand<vscode.Hover[]>('vscode.executeHoverProvider', uri, new vscode.Position(0, 15));
+		const other = await waitFor('hover', () => typed(client, 'assist').find(m => m.op === 'hover'), 3000);
+		client.send({type: 'assisted', id: other.id, items: [{label: 'Utilisateur connecté'}]});
+		const help = (await hover).flatMap(h => h.contents).map(c => typeof c === 'string' ? c : c.value).join(' ');
+		assert.ok(help.includes('Utilisateur') && help.includes('connecté'), help);
+		const targets = await vscode.commands.executeCommand<vscode.Location[]>('vscode.executeDefinitionProvider', uri, new vscode.Position(1, 2));
+		assert.ok(targets.some(t => t.range.start.line === 0 && t.range.start.character === 4));
+		client.socket.close();
+	});
+
+	test('ignores a reply to an older document version', async () => {
+		const client = await connect();
+		const info = meta();
+		client.send({...textMessage('<form/>', info), assistance: true});
+		const editor = await waitFor('connected', () => editorFor(info));
+		const pending = vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', editor.document.uri, new vscode.Position(0, 1));
+		const question = await waitFor('completion', () => typed(client, 'assist').find(m => m.op === 'complete'), 3000);
+		await editor.edit(builder => builder.insert(new vscode.Position(0, 1), 'a'));
+		client.send({type: 'assisted', id: question.id, items: [{label: 'obsolete', start: 1, end: 1}]});
+		assert.ok(!(await pending)?.items.some(i => i.label === 'obsolete'));
+		client.socket.close();
+	});
+
+	test('preview uses one connection and displays only the chosen values', async () => {
+		const client = await connect();
+		const info = meta();
+		client.send({...textMessage('<form/>', info), assistance: true});
+		await waitFor('connected', () => editorFor(info));
+		const shown: string[][] = [];
+		api.ui.showQuickPick = async (items) => {
+			shown.push(items.map(i => i.label));
+			return items.at(-1);
+		};
+		const pending = vscode.commands.executeCommand('axelorBridge.preview');
+		for (const [op, label] of [['models', 'org.test.Person'], ['fields', 'amount'], ['preview', '1']]) {
+			const question = await waitFor(op, () => typed(client, 'assist').find(m => m.op === op), 3000);
+			if (op === 'preview') assert.equal(question.key, 'amount');
+			client.send({type: 'assisted', id: question.id, items: [{label, detail: '7'}]});
+		}
+		await pending;
+		assert.equal(shown[2][0], '1');
+		client.socket.close();
+	});
+
 	test('window transfer refuses browsers and busy sessions, then releases an idle port', async () => {
 		const url = 'http://127.0.0.1:' + port + '/transfer';
 		const release = (headers = {}) => fetch(url, {method: 'POST', headers: {'X-Axelor-Bridge': 'transfer', ...headers}});

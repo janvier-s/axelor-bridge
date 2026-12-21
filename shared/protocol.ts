@@ -11,7 +11,31 @@ export type AxelorMeta = {
 };
 
 /** GhostText-compatible text message (no `type` field). */
+export type AssistanceQuery =
+	| {op: 'complete' | 'hover'; line: number; column: number}
+	| {op: 'models'}
+	| {op: 'fields'; model: string}
+	| {op: 'preview'; model: string; key: string};
+
+export type Assist = {type: 'assist'; id: number} & AssistanceQuery;
+
+export type Suggestion = {
+	label: string;
+	kind?: string;
+	insertText?: string;
+	snippet?: boolean;
+	suggest?: boolean;
+	detail?: string;
+	documentation?: string;
+	filterText?: string;
+	start?: number;
+	end?: number;
+};
+
+export type Assisted = {type: 'assisted'; id: number; items: Suggestion[]; incomplete?: boolean; failed?: boolean};
+
 export type TextMessage = {
+	assistance?: boolean;
 	title?: string;
 	url?: string;
 	syntax?: string;
@@ -60,12 +84,14 @@ export type ConfigMessage = {
 export type FocusMessage = {type: 'focus'};
 
 export type BrowserMessage =
+	| Assisted
 	| RemoteVersionMessage
 	| SaveResultMessage
 	| ReloadedMessage
 	| ConfirmDeclinedMessage;
 
 export type VsCodeMessage =
+	| Assist
 	| SaveMessage
 	| ReloadAndApplyMessage
 	| ConfigMessage
@@ -110,8 +136,29 @@ const isTextMessage = (value: Obj): boolean =>
 
 const SAVE_ERRORS = ['conflict', 'readonly', 'other'];
 
+const coordinate = (n: unknown) => isNumber(n) && Number.isSafeInteger(n) && n >= 0;
+const validModel = (name: unknown) => isString(name) && /^(?:[A-Za-z_]\w*\.)+[A-Za-z_]\w*$/.test(name);
+const validItem = (item: unknown) => isObj(item) && isString(item.label)
+	&& ['kind', 'insertText', 'detail', 'documentation', 'filterText'].every(k => isOptional(item[k], isString))
+	&& ['snippet', 'suggest'].every(k => isOptional(item[k], isBoolean))
+	&& ['start', 'end'].every(k => isOptional(item[k], coordinate));
+
 function isTypedMessage(value: Obj): boolean {
 	switch (value.type) {
+		case 'assist':
+			if (!coordinate(value.id)) return false;
+			switch (value.op) {
+				case 'complete':
+				case 'hover':
+					return coordinate(value.line) && coordinate(value.column) && value.line !== 0 && value.column !== 0;
+				case 'models': return true;
+				case 'fields': return validModel(value.model);
+				case 'preview': return validModel(value.model) && isString(value.key) && /^(?:[A-Za-z_]\w*)?$/.test(value.key);
+				default: return false;
+			}
+		case 'assisted':
+			return coordinate(value.id) && Array.isArray(value.items) && value.items.every(validItem)
+				&& isOptional(value.incomplete, isBoolean) && isOptional(value.failed, isBoolean);
 		case 'remoteVersion':
 			return isNumber(value.version)
 				&& isString(value.updatedBy)

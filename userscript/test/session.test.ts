@@ -92,6 +92,15 @@ describe('Session on AOS 8.5.7 (no data-testid)', () => {
 });
 
 describe('Session', () => {
+	it('answers on the connected socket without applying edits', async () => {
+		setup();
+		const socket = await connect();
+		expect(socket.messages()[0].assistance).toBe(true);
+		socket.receive({type: 'assist', id: 1, op: 'complete', line: 1, column: 1});
+		await waitFor(() => typed(socket, 'assisted').length === 1);
+		expect(typed(socket, 'assisted')[0].id).toBe(1);
+		expect(model.getValue()).toBe(LONG_TEXT);
+	});
 	it('first message has axelor meta', async () => {
 		setup();
 		const socket = await connect();
