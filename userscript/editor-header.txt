@@ -1,0 +1,14 @@
+// ==UserScript==
+// @name         Axelor – Éditeur de code amélioré
+// @namespace    axelor-codeeditor-plus
+// @version      1.6.0
+// @license      MIT
+// @description  Monaco pour Axelor : Groovy et XML, extraits, autocomplétion des méthodes, requêtes, variables et attributs XML, aide et aperçu des données à la demande.
+// @match        http://localhost:*/*
+// @match        http://127.0.0.1:*/*
+// @run-at       document-start
+// @grant        none
+// ==/UserScript==
+
+// Ajoutez une ligne @match par site Axelor utilisé (par ex. https://axelor.entreprise.com/*),
+// ou une « correspondance utilisateur » dans les paramètres Tampermonkey du script.

@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "scripts": {
     "build": "node build.mjs",
-    "test": "vitest run",
+    "test": "node build.mjs && node test/standalone.cjs && vitest run",
     "lint": "tsc --noEmit -p .",
     "sync-userscript": "npm run build && cp dist/axelor-vscode-bridge.user.js \"../../52.05-tampermonkey-scripts/Axelor ↔ VS Code bridge.user.js\""
   },
