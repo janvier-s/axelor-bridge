@@ -1,4 +1,5 @@
 import type {Assist, Assisted} from '../../shared/protocol.js';
+import {textRevision} from '../../shared/rules.js';
 import {createProvider, models, previewFields, previewRows} from './engine.js';
 
 // The engine uses symbolic kind names here. VS Code maps those to its own enum.
@@ -22,6 +23,7 @@ export async function assist(request: Assist, text: string, language: string): P
 			return reply;
 		}
 	}
+	if (request.revision !== textRevision(text)) return reply;
 	const lines = text.split(/\r\n?|\n/);
 	const {line, column} = request;
 	if (line > lines.length || column > lines[line - 1].length + 1) return reply;

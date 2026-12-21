@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {textRevision} from '../../shared/rules.js';
 import {Session} from '../src/session.js';
 import {
 	dialogFrom, DISCARD_DIALOG_EN, DISCARD_DIALOG_FR, editorElement, editorFixture, FakeWebSocket, flush, form857, installFetch, installMonaco,
@@ -96,7 +97,7 @@ describe('Session', () => {
 		setup();
 		const socket = await connect();
 		expect(socket.messages()[0].assistance).toBe(true);
-		socket.receive({type: 'assist', id: 1, op: 'complete', line: 1, column: 1});
+		socket.receive({type: 'assist', id: 1, op: 'complete', revision: textRevision(LONG_TEXT), line: 1, column: 1});
 		await waitFor(() => typed(socket, 'assisted').length === 1);
 		expect(typed(socket, 'assisted')[0].id).toBe(1);
 		expect(model.getValue()).toBe(LONG_TEXT);

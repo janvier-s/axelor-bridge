@@ -1,4 +1,5 @@
 import * as assert from 'node:assert/strict';
+import {promises as fs} from 'node:fs';
 import * as http from 'node:http';
 import * as net from 'node:net';
 import {join} from 'node:path';
@@ -487,6 +488,38 @@ suite('axelor', () => {
 		await pending;
 		assert.equal(shown[2][0], '1');
 		client.socket.close();
+	});
+
+	test('transfer waits for an opening file and for the disconnected tab to close', async () => {
+		const client = await connect();
+		const info = meta();
+		const release = () => fetch('http://127.0.0.1:' + port + '/transfer', {method: 'POST', headers: {'X-Axelor-Bridge': 'transfer'}});
+		const originalWrite = fs.writeFile;
+		let unblock!: () => void;
+		const paused = new Promise<void>(resolve => { unblock = resolve; });
+		let writing = false;
+		fs.writeFile = async (path, data, options) => {
+			if (String(path).includes(info.recordName)) {
+				writing = true;
+				await paused;
+			}
+			return originalWrite(path, data, options);
+		};
+		try {
+			client.send(textMessage('<form/>', info));
+			await waitFor('opening file', () => writing, 3000);
+			client.socket.close();
+			await client.closed;
+			await sleep(100);
+			assert.equal((await release()).status, 409);
+			unblock();
+			await waitFor('disconnected tab', () => editorFor(info));
+			assert.equal((await release()).status, 409);
+		} finally {
+			unblock();
+			fs.writeFile = originalWrite;
+			client.socket.close();
+		}
 	});
 
 	test('window transfer refuses browsers and busy sessions, then releases an idle port', async () => {

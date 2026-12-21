@@ -39,3 +39,14 @@ export function withEol(text: string, eol: Eol): string {
 export function sameText(a: string, b: string): boolean {
 	return a === b || withEol(a, '\n') === withEol(b, '\n');
 }
+
+// A cheap change detector for cursor queries, never used for authorization or saving.
+// Both editors can compute it without sharing a local edit held back by a safeguard.
+export function textRevision(text: string): number {
+	const normalized = withEol(text, '\n');
+	let checksum = 2166136261;
+	for (let i = 0; i < normalized.length; i++) {
+		checksum = Math.imul(checksum ^ normalized.charCodeAt(i), 16777619);
+	}
+	return checksum >>> 0;
+}

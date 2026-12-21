@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import type {WebSocket} from 'ws';
 import type {Assist, Assisted, AssistanceQuery} from '../../shared/protocol.js';
+import {textRevision} from '../../shared/rules.js';
 import {documents, type Field} from './state.js';
 import {ui} from './axelor.js';
 import {declaration} from './definition.js';
@@ -53,7 +54,7 @@ function atCursor(doc: vscode.TextDocument, pos: vscode.Position, token: vscode.
 	const field = documents.get(doc.uri.toString());
 	const socket = field && connection(field);
 	if (!field?.meta || !socket) return;
-	return request(field, socket, {op, line: pos.line + 1, column: pos.character + 1}, token);
+	return request(field, socket, {op, revision: textRevision(doc.getText()), line: pos.line + 1, column: pos.character + 1}, token);
 }
 
 async function preview() {

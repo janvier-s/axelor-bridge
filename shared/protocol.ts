@@ -10,9 +10,8 @@ export type AxelorMeta = {
 	recordName: string;
 };
 
-/** GhostText-compatible text message (no `type` field). */
 export type AssistanceQuery =
-	| {op: 'complete' | 'hover'; line: number; column: number}
+	| {op: 'complete' | 'hover'; revision: number; line: number; column: number}
 	| {op: 'models'}
 	| {op: 'fields'; model: string}
 	| {op: 'preview'; model: string; key: string};
@@ -34,6 +33,7 @@ export type Suggestion = {
 
 export type Assisted = {type: 'assisted'; id: number; items: Suggestion[]; incomplete?: boolean; failed?: boolean};
 
+/** GhostText-compatible text message (no `type` field). */
 export type TextMessage = {
 	assistance?: boolean;
 	title?: string;
@@ -150,7 +150,7 @@ function isTypedMessage(value: Obj): boolean {
 			switch (value.op) {
 				case 'complete':
 				case 'hover':
-					return coordinate(value.line) && coordinate(value.column) && value.line !== 0 && value.column !== 0;
+					return coordinate(value.revision) && coordinate(value.line) && coordinate(value.column) && value.line !== 0 && value.column !== 0;
 				case 'models': return true;
 				case 'fields': return validModel(value.model);
 				case 'preview': return validModel(value.model) && isString(value.key) && /^(?:[A-Za-z_]\w*)?$/.test(value.key);

@@ -351,10 +351,10 @@ function isRevert(field: Field, event: vscode.TextDocumentChangeEvent): boolean 
 	return disk !== undefined && sameText(disk, event.document.getText());
 }
 
-/** Starts (or restarts) the server; a taken port or any other failure is shown, never thrown. */
+// The last client can disconnect before its file finishes opening.
 function hasOpenFiles() {
 	const prefix = filesRoot().toString() + '/';
-	return documents.size > 0 || vscode.workspace.textDocuments.some(doc =>
+	return opening.size > 0 || documents.size > 0 || vscode.workspace.textDocuments.some(doc =>
 		doc.uri.toString().startsWith(prefix) && (doc.isDirty || existingViewColumn(doc.uri) !== undefined));
 }
 

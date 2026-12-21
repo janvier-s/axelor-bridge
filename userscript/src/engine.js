@@ -377,7 +377,7 @@ async function fields(name) {
     if (!Array.isArray(data?.fields)) throw Error('Champs indisponibles pour ce modèle.');
     return data.fields.filter(f=>f && typeof f.name==='string' && /^[a-zA-Z_]\w*$/.test(f.name)
       && !f.password && !f.encrypted && !f.hidden && !f.sensitive &&
-      !/password|passwd|secret|token|apikey|privatekey|credential|salt|authentication/i.test(f.name))
+      !/password|passwd|secret|token|apikey|privatekey|credential|salt|authentication/i.test(f.name.replaceAll('_','')))
       .map(f=>({name:f.name,type:String(f.type || '').toUpperCase().replace(/[- ]/g,'_'),
         label:String(f.title || f.name),target:typeof f.target==='string'?f.target:null,
         options:Array.isArray(f.selectionList)?f.selectionList.filter(o=>o && o.value!=null)

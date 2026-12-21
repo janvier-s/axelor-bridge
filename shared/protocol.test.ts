@@ -1,11 +1,15 @@
 import {describe, expect, it} from 'vitest';
+import {textRevision} from './rules';
 import {parseMessage} from './protocol';
 
 describe('parseMessage', () => {
 	it('accepts assistance and rejects unknown operations, positions and malformed suggestions', () => {
-		const request = {type: 'assist', id: 1, op: 'complete', line: 1, column: 3};
+		const request = {type: 'assist', id: 1, op: 'complete', revision: textRevision('aa'), line: 1, column: 3};
 		const parse = (data: unknown) => parseMessage(JSON.stringify(data));
 		expect(parse(request)).toEqual(request);
+		expect(parse({...request, revision: undefined})).toBeUndefined();
+		expect(textRevision('a\r\nb')).toBe(textRevision('a\nb'));
+		expect(textRevision('a\nb')).not.toBe(textRevision('a\nc'));
 		expect(parse({...request, op: 'fetch'})).toBeUndefined();
 		expect(parse({...request, line: -1})).toBeUndefined();
 		expect(parse({type: 'assisted', id: 1, items: [{label: true}]})).toBeUndefined();
