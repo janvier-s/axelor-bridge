@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {PORT_KEY, startBridge} from '../src/bridge.js';
-import {editorFixture, FakeWebSocket, installFetch, installMonaco, toolbarFixture, waitFor} from './fakes.js';
+import {editorFixture, FakeWebSocket, form857, installFetch, installMonaco, toolbarFixture, waitFor} from './fakes.js';
 
 /** Never the real default port (4001). */
 const PORT = 47_998;
@@ -77,5 +77,21 @@ describe('startBridge', () => {
 		button.click();
 		await waitFor(() => button.dataset.state === 'idle');
 		expect(socket.readyState).toBe(FakeWebSocket.CLOSED);
+	});
+
+	it('adds the button on AOS 8.5.7 (no data-testid) and resolves the field on click', async () => {
+		const monaco = installMonaco();
+		monaco.add('inmemory://model/1', TEXT);
+		document.body.append(form857('inmemory://model/1'));
+		stop = startBridge();
+		const [button] = bridgeButtons();
+		expect(button).toBeDefined();
+
+		button.click();
+		await waitFor(() => FakeWebSocket.instances.length === 1);
+		const socket = FakeWebSocket.instances[0];
+		socket.open();
+		await waitFor(() => button.dataset.state === 'connected');
+		expect(socket.messages()[0].axelor).toMatchObject({id: 6552, field: 'xml'});
 	});
 });

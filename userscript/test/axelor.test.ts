@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {
-	clickToolbar, detectLanguage, DIALOG_CONFIRM, editorInfo, fetchRecord, findEditors, isConflictDialog, isDiscardChangesDialog, openDialogs, parseHash,
-	resolveModel,
+	clickToolbar, clickToolbarAsync, detectLanguage, DIALOG_CONFIRM, dialogButton, dialogText, editorInfo, fetchRecord, findEditors, isConflictDialog,
+	isDiscardChangesDialog, matchField, openDialogs, parseHash, resolveModel, toolbarButton, toolbarRoot,
 } from '../src/axelor.js';
 import {
-	dialogFrom, DISCARD_DIALOG_EN, DISCARD_DIALOG_FR, editorElement, editorFixture, installFetch, toolbarFixture,
+	dialogFrom, DISCARD_DIALOG_857, DISCARD_DIALOG_EN, DISCARD_DIALOG_FR, editorElement, editorFixture, form857, installFetch, moreMenu857, toolbarFixture,
 } from './fakes.js';
 
 afterEach(() => {
@@ -69,6 +69,94 @@ describe('dialogs', () => {
 			expect(isDiscardChangesDialog(openDialogs()[0])).toBe(false);
 			document.body.innerHTML = '';
 		}
+	});
+});
+
+describe('AOS 8.5.7 (no data-testid)', () => {
+	it('reads an editor without field name; read-only comes from Monaco', () => {
+		document.body.append(form857('inmemory://model/1'));
+		const element = editorElement();
+		expect(editorInfo(element)).toEqual({uri: 'inmemory://model/1', field: '', language: 'xml', readonly: false});
+		vi.stubGlobal('monaco', {editor: {EditorOption: {readOnly: 91}, getEditors: () => [{getDomNode: () => element, getOption: (id: number) => id === 91}]}});
+		expect(editorInfo(element)?.readonly).toBe(true);
+	});
+
+	it('finds the toolbar of the editor\'s own tab and clicks its buttons', () => {
+		const other = form857('inmemory://model/1');
+		const mine = form857('inmemory://model/2');
+		document.body.append(other, mine);
+		const root = toolbarRoot(editorElement(mine));
+		expect(root).toBe(mine);
+		const clicked: Element[] = [];
+		document.body.addEventListener('click', (event) => clicked.push((event.target as Element).closest('button')!));
+		expect(clickToolbar('save', root)).toBe(true);
+		expect(clicked).toEqual([toolbarButton('save', root)]);
+		expect(mine.contains(clicked[0])).toBe(true);
+		expect(clickToolbar('edit', root)).toBe(false);
+	});
+
+	it('has no save button in read mode', () => {
+		document.body.append(form857('inmemory://model/1', {icons: ['add', 'edit', 'arrow_back', 'arrow_drop_down']}));
+		const root = toolbarRoot(editorElement());
+		expect(toolbarButton('save', root)).toBeUndefined();
+		expect(toolbarButton('edit', root)).toBeDefined();
+	});
+
+	it('refreshes through the "more" menu, ignoring a menu already in the page', async () => {
+		const tab = form857('inmemory://model/1');
+		const stale = moreMenu857();
+		document.body.append(tab, stale);
+		const root = toolbarRoot(editorElement());
+		let opened: HTMLElement | undefined;
+		toolbarButton('more', root)!.addEventListener('click', () => {
+			setTimeout(() => {
+				opened = moreMenu857();
+				document.body.append(opened);
+			}, 10);
+		});
+		const refreshed: string[] = [];
+		document.body.addEventListener('click', (event) => {
+			const menu = (event.target as Element).closest('[data-popper-placement]');
+			if (menu) {
+				refreshed.push(menu === stale ? 'stale' : 'opened');
+			}
+		});
+		expect(await clickToolbarAsync('refresh', root)).toBe(true);
+		expect(opened).toBeDefined();
+		expect(refreshed).toEqual(['opened']);
+	});
+
+	it('recognises the "changes will be lost" dialog and its buttons', () => {
+		document.body.append(dialogFrom(DISCARD_DIALOG_857));
+		const [dialog] = openDialogs();
+		expect(isDiscardChangesDialog(dialog)).toBe(true);
+		expect(dialogText(dialog)).toBe('Les modifications en cours seront perdues. Voulez-vous vraiment continuer ?');
+		expect(dialogButton(dialog, 'confirm')?.textContent).toBe('Ok');
+		expect(dialogButton(dialog, 'cancel')?.textContent).toBe('Annuler');
+	});
+
+	it('still prefers data-testid buttons on AOS 9.1.15', () => {
+		document.body.append(dialogFrom(DISCARD_DIALOG_FR));
+		const [dialog] = openDialogs();
+		expect(dialogButton(dialog, 'confirm')).toBe(dialog.querySelector(DIALOG_CONFIRM));
+	});
+});
+
+describe('matchField', () => {
+	it('finds the one string field holding the editor text, line endings ignored', () => {
+		expect(matchField({id: 1, name: 'x', xml: '<a/>\r\n'}, '<a/>\n')).toEqual(['xml']);
+	});
+
+	it('returns every match when several fields hold the text', () => {
+		expect(matchField({name: 'same', xml: 'same'}, 'same')).toEqual(['name', 'xml']);
+	});
+
+	it('never matches an empty editor', () => {
+		expect(matchField({xml: '', name: ''}, '')).toEqual([]);
+	});
+
+	it('finds nothing when the editor holds unsaved edits', () => {
+		expect(matchField({xml: 'saved'}, 'edited')).toEqual([]);
 	});
 });
 

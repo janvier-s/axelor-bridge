@@ -3,8 +3,8 @@ import {
 } from '../../shared/protocol.js';
 import {checkChange, sameText} from '../../shared/rules.js';
 import {
-	clickToolbar, clickToolbarAsync, DIALOG_CANCEL, DIALOG_CONFIRM, detectLanguage, dialogText, type EditorInfo, editorInfo, fetchRecord,
-	findEditors, isConflictDialog, isDiscardChangesDialog, openDialogs, parseHash, type RecordData, resolveModel, TOOLBAR_ITEM, toolbarRoot, waitFor, waitForVisible,
+	clickToolbar, clickToolbarAsync, detectLanguage, dialogButton, dialogText, type EditorInfo, editorInfo, fetchRecord, fetchRecordFields,
+	findEditors, isConflictDialog, isDiscardChangesDialog, matchField, openDialogs, parseHash, type RecordData, resolveModel, toolbarButton, toolbarRoot, waitFor, waitForVisible,
 } from './axelor.js';
 import {
 	diagnose, LocalNetworkBlockedError, localNetworkDenied, MonacoMissingError, NotBridgeError,
@@ -75,7 +75,8 @@ export class Session {
 	onStateChange?: (state: SessionState) => void;
 	/** Stage reached by `start()`; the failing stage when it reports a diagnostic. */
 	stage: Stage = 'monaco';
-	readonly field: string;
+	/** Record field edited; `''` until `resolveField` finds it when the page does not name it (AOS 8.5.7). */
+	field: string;
 
 	private info: EditorInfo | undefined;
 	private model: MonacoModel | undefined;
@@ -130,6 +131,10 @@ export class Session {
 			this.stage = 'record';
 			this.recordId = target.id;
 			this.modelName = await resolveModel(target.action);
+			if (this.field === '') {
+				this.field = await this.resolveField();
+			}
+
 			const record = await fetchRecord(this.modelName, this.recordId, this.field);
 			this.version = record.version;
 			this.recordName = record.name;
@@ -248,6 +253,18 @@ export class Session {
 		});
 	}
 
+	/** The record field holding the editor's text, when the page does not name it (AOS 8.5.7). Refuses unless exactly one matches. */
+	private async resolveField(): Promise<string> {
+		const fields = matchField(await fetchRecordFields(this.modelName, this.recordId), this.currentText());
+		if (fields.length === 1) {
+			return fields[0];
+		}
+
+		throw new Error(fields.length === 0
+			? 'Champ introuvable : le texte de l\'éditeur ne correspond à aucun champ de la fiche. Enregistrez ou actualisez la fiche, puis réessayez.'
+			: `Champ ambigu : le texte de l'éditeur correspond à plusieurs champs (${fields.join(', ')}). Modification dans VS Code impossible sur cette version d'Axelor.`);
+	}
+
 	/** Single place where failures become page diagnostics. */
 	protected report(stage: Stage, error: unknown): void {
 		if (stage === 'record') {
@@ -332,7 +349,10 @@ export class Session {
 			return;
 		}
 
-		const replacement = findEditors(document).find((element) => editorInfo(element)?.field === this.field);
+		const named = findEditors(document).filter((element) => editorInfo(element)?.field === this.field);
+		// shortcut: without field names (AOS 8.5.7) only a page with a single unnamed editor re-attaches; match by text if several tabs hold code editors.
+		const unnamed = findEditors(document).filter((element) => editorInfo(element)?.field === '');
+		const replacement = named[0] ?? (unnamed.length === 1 ? unnamed[0] : undefined);
 		if (replacement && this.attach(replacement) && this.pendingText !== undefined) {
 			// Queued like every incoming text; by then the in-flight apply has usually used the text already.
 			this.enqueue(async () => {
@@ -606,7 +626,7 @@ export class Session {
 
 	/** Clicks Axelor's save and reports the outcome: new version, conflict, or failure. */
 	private async save(): Promise<void> {
-		if (!toolbarRoot(this.element).querySelector(TOOLBAR_ITEM('save'))) {
+		if (!toolbarButton('save', toolbarRoot(this.element))) {
 			const readonly = Boolean(editorInfo(this.element)?.readonly);
 			this.send({
 				type: 'saveResult',
@@ -631,7 +651,7 @@ export class Session {
 				const conflict = dialogs.find((dialog) => isConflictDialog(dialog));
 				if (conflict) {
 					// Keep the browser text; VS Code shows the diff and offers "Reload & apply".
-					conflict.querySelector<HTMLElement>(DIALOG_CANCEL)?.click();
+					dialogButton(conflict, 'cancel')?.click();
 					// eslint-disable-next-line no-await-in-loop
 					const server = await this.readRecord();
 					this.send({type: 'saveResult', ok: false, error: 'conflict', serverText: server.text, message: 'quelqu\'un d\'autre a enregistré cette fiche'});
@@ -745,16 +765,16 @@ export class Session {
 					seen.add(dialog);
 						dialogsSeen++;
 					const discard = isDiscardChangesDialog(dialog);
-					log('dialog', dialog.dataset.testid ?? '?', `"${excerpt(dialogText(dialog))}"`, `matched=${discard}`, `confirm=${discard && Boolean(dialog.querySelector(DIALOG_CONFIRM))}`);
+					log('dialog', dialog.dataset.testid ?? '?', `"${excerpt(dialogText(dialog))}"`, `matched=${discard}`, `confirm=${discard && Boolean(dialogButton(dialog, 'confirm'))}`);
 				}
 			}
 
-			const question = dialogs.find((dialog) => isDiscardChangesDialog(dialog) && dialog.querySelector(DIALOG_CONFIRM));
+			const question = dialogs.find((dialog) => isDiscardChangesDialog(dialog) && dialogButton(dialog, 'confirm'));
 			leftOpen = question;
 			if (question) {
 				if (!confirmed.has(question)) {
 					confirmed.add(question);
-					question.querySelector<HTMLElement>(DIALOG_CONFIRM)!.click();
+					dialogButton(question, 'confirm')!.click();
 					log('dialog confirmed (Ok)');
 					// Axelor only starts reloading now.
 					restart();

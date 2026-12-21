@@ -2,7 +2,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {Session} from '../src/session.js';
 import {
-	dialogFrom, DISCARD_DIALOG_EN, DISCARD_DIALOG_FR, editorElement, editorFixture, FakeWebSocket, flush, installFetch, installMonaco,
+	dialogFrom, DISCARD_DIALOG_EN, DISCARD_DIALOG_FR, editorElement, editorFixture, FakeWebSocket, flush, form857, installFetch, installMonaco,
 	toolbarFixture, waitFor,
 	type FakeModel, type FakeRecord,
 } from './fakes.js';
@@ -51,6 +51,44 @@ afterEach(() => {
 	document.body.replaceWith(document.createElement('body'));
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
+});
+
+describe('Session on AOS 8.5.7 (no data-testid)', () => {
+	function setup857(fields: Partial<FakeRecord> = {}) {
+		window.location.hash = '#/ds/action-meta-actions/edit/2495';
+		record = {id: 2495, version: 0, name: 'my-action', xml: LONG_TEXT, ...fields};
+		const fetchMock = installFetch(PORT, record);
+		monaco = installMonaco();
+		model = monaco.add('inmemory://model/1', LONG_TEXT);
+		document.body.append(form857('inmemory://model/1'));
+		vi.stubGlobal('WebSocket', FakeWebSocket);
+		return fetchMock;
+	}
+
+	it('finds the field by its text and connects', async () => {
+		setup857();
+		const socket = await connect();
+		expect(session!.field).toBe('xml');
+		expect(socket.messages()[0].axelor.field).toBe('xml');
+	});
+
+	it('refuses when no field holds the editor text', async () => {
+		const fetchMock = setup857({xml: 'saved before the edit'});
+		session = new Session(editorElement(), PORT);
+		await session.start();
+		expect(toastText()).toContain('Champ introuvable');
+		expect(FakeWebSocket.instances).toHaveLength(0);
+		expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('http://127.0.0.1'))).toBe(false);
+	});
+
+	it('refuses when several fields hold the editor text', async () => {
+		setup857({name: LONG_TEXT});
+		session = new Session(editorElement(), PORT);
+		await session.start();
+		expect(toastText()).toContain('Champ ambigu');
+		expect(toastText()).toContain('name, xml');
+		expect(FakeWebSocket.instances).toHaveLength(0);
+	});
 });
 
 describe('Session', () => {

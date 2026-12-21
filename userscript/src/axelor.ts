@@ -14,6 +14,8 @@
  *   asks "Les modifications en cours seront perdues. Voulez-vous vraiment continuer ?" first.
  */
 
+import {sameText} from '../../shared/rules.js';
+
 // verified on AOS 9.1.15
 export const TOOLBAR_ITEM = (name: string) => `[data-testid="item:${name}"]`;
 export const TOOLBAR_BUTTON = 'button[data-testid="button"]';
@@ -33,6 +35,26 @@ export const EDITOR = '.monaco-editor[data-uri]';
 export const FIELD_WRAPPER = '[data-testid^="field:"]';
 export const READONLY_CLASS = '_readonly_';
 
+/*
+ * AOS 8.5.7 renders no `data-testid` (maquette A, MetaAction/2495, 2026-12-21). Fallbacks, used only when the
+ * selectors above find nothing:
+ * - Toolbar buttons: `button` inside the `_toolbar_…` container, text = Material icon name (save, arrow_drop_down).
+ * - Refresh: a `button` labelled "Rafraichir" in the `[data-popper-placement] [role="menu"]` opened by arrow_drop_down.
+ *   Closed menus can stay in the DOM: only an item that appeared after opening the menu counts.
+ * - Dialogs: `[data-dialog="true"]`, body `._modal-body_…`, footer buttons `_btn-secondary_…` (Annuler) and
+ *   `_btn-primary_…` (Ok).
+ * - Field name: absent from the DOM; resolved by matching the editor text against the record (`matchField`).
+ * - Read-only: no class on the editor container; read from the Monaco editor's `readOnly` option.
+ */
+// verified on AOS 8.5.7
+const TOOLBAR_BUTTON_857 = '[class*="_toolbar_"] button';
+const TOOLBAR_ROOT_ICONS = new Set(['edit', 'save', 'arrow_drop_down']);
+const MENU_REFRESH_ITEM_857 = '[data-popper-placement] [role="menu"] button';
+const MENU_REFRESH_LABEL = /^(rafra[iî]chir|actualiser|refresh)$/i;
+const DIALOG_857 = '[data-dialog="true"]';
+const DIALOG_BODY_857 = '[class*="modal-body"]';
+const DIALOG_BUTTONS_857 = {confirm: '[class*="modal-footer"] button[class*="btn-primary"]', cancel: '[class*="modal-footer"] button[class*="btn-secondary"]'};
+
 export type EditorInfo = {uri: string; field: string; language: string; readonly: boolean};
 
 export type RecordData = {version: number; updatedBy: string; updatedOn: string; text: string; name: string};
@@ -43,18 +65,48 @@ export function findEditors(root: ParentNode): HTMLElement[] {
 	return [...root.querySelectorAll<HTMLElement>(EDITOR)];
 }
 
+/**
+ * The editor's field, language and read-only state. `field` is `''` when the page does not name it
+ * (AOS 8.5.7): the session then resolves it with `matchField`.
+ */
 export function editorInfo(element: HTMLElement): EditorInfo | undefined {
 	const uri = element.dataset.uri;
 	const wrapper = element.closest(FIELD_WRAPPER);
-	if (!uri || !wrapper) {
+	const container = element.closest('[data-mode-id]') ?? element.querySelector('[data-mode-id]');
+	if (!uri || (!wrapper && !container)) {
 		return undefined;
 	}
 
-	const field = wrapper.getAttribute('data-testid')!.slice('field:'.length);
-	const container = element.closest('[data-mode-id]') ?? element.querySelector('[data-mode-id]');
+	const field = wrapper ? wrapper.getAttribute('data-testid')!.slice('field:'.length) : '';
 	const language = container?.getAttribute('data-mode-id') ?? 'plaintext';
-	const readonly = (container?.className ?? '').includes(READONLY_CLASS);
+	const readonly = (container?.className ?? '').includes(READONLY_CLASS) || monacoReadonly(element);
 	return {uri, field, language, readonly};
+}
+
+type MonacoEditorLike = {getDomNode(): HTMLElement | null; getOption(id: number): unknown};
+type MonacoLike = {editor?: {getEditors?(): MonacoEditorLike[]; EditorOption?: {readOnly?: number}}};
+
+function monacoReadonly(element: HTMLElement): boolean {
+	const api = (window as unknown as {monaco?: MonacoLike}).monaco?.editor;
+	const option = api?.EditorOption?.readOnly;
+	if (option === undefined) {
+		return false;
+	}
+
+	const editor = api?.getEditors?.().find((candidate) => candidate.getDomNode() === element);
+	return editor?.getOption(option) === true;
+}
+
+/** Names of the record's string fields whose value is `text` (line endings ignored). An empty text matches nothing. */
+export function matchField(record: Record<string, unknown>, text: string): string[] {
+	if (text.trim() === '') {
+		return [];
+	}
+
+	return Object.keys(record).filter((key) => {
+		const value = record[key];
+		return typeof value === 'string' && sameText(value, text);
+	});
 }
 
 /** `#/ds/<action>/edit/<id>` → action and record id; any other view → undefined. */
@@ -132,7 +184,7 @@ export async function resolveModel(action: string): Promise<string> {
 	return pending;
 }
 
-export async function fetchRecord(model: string, id: number, field: string): Promise<RecordData> {
+export async function fetchRecordFields(model: string, id: number): Promise<Record<string, any>> {
 	const response = await fetch(`/ws/rest/${model}/${id}`, {credentials: 'same-origin', headers: jsonHeaders()});
 	const body = await readJson(response);
 	const record = body.data?.[0];
@@ -140,6 +192,11 @@ export async function fetchRecord(model: string, id: number, field: string): Pro
 		throw new Error(`Fiche ${model}/${id} introuvable`);
 	}
 
+	return record;
+}
+
+export async function fetchRecord(model: string, id: number, field: string): Promise<RecordData> {
+	const record = await fetchRecordFields(model, id);
 	const text = record[field];
 	return {
 		version: Number(record.version ?? 0),
@@ -159,7 +216,7 @@ const TOOLBAR_ANY = ['more', 'refresh', 'save', 'edit'].map((name) => TOOLBAR_IT
  */
 export function toolbarRoot(editor: Element | undefined): ParentNode {
 	for (let node = editor?.parentElement; node; node = node.parentElement) {
-		if (node.querySelector(TOOLBAR_ANY)) {
+		if (node.querySelector(TOOLBAR_ANY) || iconButtons(node).some((button) => TOOLBAR_ROOT_ICONS.has(button.textContent?.trim() ?? ''))) {
 			return node;
 		}
 	}
@@ -167,7 +224,13 @@ export function toolbarRoot(editor: Element | undefined): ParentNode {
 	return document;
 }
 
-function toolbarButton(name: string, root: ParentNode): HTMLElement | undefined {
+/** Toolbar buttons labelled with a Material icon name: `data-testid="button"` (9.1.15) or inside the toolbar (8.5.7). */
+function iconButtons(root: ParentNode): HTMLElement[] {
+	return [...root.querySelectorAll<HTMLElement>(`${TOOLBAR_BUTTON}, ${TOOLBAR_BUTTON_857}`)];
+}
+
+/** The form toolbar's button for `name` (`save`, `edit`, `more`), or undefined when the form has none. */
+export function toolbarButton(name: string, root: ParentNode): HTMLElement | undefined {
 	const item = root.querySelector<HTMLElement>(TOOLBAR_ITEM(name));
 	if (item) {
 		return item.matches('button') ? item : item.querySelector<HTMLElement>('button') ?? item;
@@ -175,7 +238,20 @@ function toolbarButton(name: string, root: ParentNode): HTMLElement | undefined 
 
 	// Fallback: a toolbar button labelled with the Material icon name.
 	const icon = TOOLBAR_ICONS[name as keyof typeof TOOLBAR_ICONS] ?? name;
-	return [...root.querySelectorAll<HTMLElement>(TOOLBAR_BUTTON)].find((button) => button.textContent?.trim() === icon);
+	return iconButtons(root).find((button) => button.textContent?.trim() === icon);
+}
+
+/** Menu entries already in the page before the "more" menu was opened (closed menus can stay in the DOM). */
+let staleMenuItems = new Set<HTMLElement>();
+
+function menuRefreshItems(): HTMLElement[] {
+	return [...document.querySelectorAll<HTMLElement>(MENU_REFRESH_ITEM_857)].filter((item) => MENU_REFRESH_LABEL.test(item.textContent?.trim() ?? ''));
+}
+
+function refreshItem(root: ParentNode): HTMLElement | undefined {
+	return root.querySelector<HTMLElement>(TOOLBAR_ITEM('refresh'))
+		?? document.querySelector<HTMLElement>('[data-popper-placement] ' + TOOLBAR_ITEM('refresh'))
+		?? menuRefreshItems().find((item) => !staleMenuItems.has(item));
 }
 
 /** A wide toolbar renders `item:refresh` as a wrapper `div` around the real button: click the button. */
@@ -193,10 +269,11 @@ function innerButton(item: HTMLElement | null | undefined): HTMLElement | undefi
  */
 export function clickToolbar(icon: ToolbarIcon, root: ParentNode = document): boolean {
 	if (icon === 'refresh') {
-		let item = root.querySelector<HTMLElement>(TOOLBAR_ITEM('refresh'));
+		let item = root.querySelector<HTMLElement>(TOOLBAR_ITEM('refresh')) ?? undefined;
 		if (!item) {
+			staleMenuItems = new Set(menuRefreshItems());
 			toolbarButton(MORE_MENU_ITEM, root)?.click();
-			item = root.querySelector<HTMLElement>(TOOLBAR_ITEM('refresh')) ?? document.querySelector<HTMLElement>('[data-popper-placement] ' + TOOLBAR_ITEM('refresh')) ?? null;
+			item = refreshItem(root);
 		}
 
 		innerButton(item)?.click();
@@ -218,13 +295,20 @@ export async function clickToolbarAsync(icon: ToolbarIcon, root: ParentNode = do
 		return false;
 	}
 
-	const item = await waitFor(() => root.querySelector<HTMLElement>(TOOLBAR_ITEM('refresh')) ?? document.querySelector<HTMLElement>('[data-popper-placement] ' + TOOLBAR_ITEM('refresh')) ?? undefined, timeout);
+	const item = await waitFor(() => refreshItem(root), timeout);
 	innerButton(item)?.click();
 	return Boolean(item);
 }
 
 export function openDialogs(): HTMLElement[] {
-	return [...document.querySelectorAll<HTMLElement>(DIALOG)];
+	const dialogs = [...document.querySelectorAll<HTMLElement>(DIALOG)];
+	return dialogs.length > 0 ? dialogs : [...document.querySelectorAll<HTMLElement>(DIALOG_857)];
+}
+
+/** A dialog's Ok (`confirm`) or Annuler (`cancel`) button. */
+export function dialogButton(dialog: HTMLElement, kind: 'confirm' | 'cancel'): HTMLElement | undefined {
+	return dialog.querySelector<HTMLElement>(kind === 'confirm' ? DIALOG_CONFIRM : DIALOG_CANCEL)
+		?? dialog.querySelector<HTMLElement>(DIALOG_BUTTONS_857[kind]) ?? undefined;
 }
 
 export function isConflictDialog(dialog: HTMLElement): boolean {
@@ -237,7 +321,7 @@ export function isDiscardChangesDialog(dialog: HTMLElement): boolean {
 
 /** Visible text of a dialog's question (its body), for diagnostics. */
 export function dialogText(dialog: HTMLElement): string {
-	const body = dialog.querySelector('[data-testid="body"]') ?? dialog;
+	const body = dialog.querySelector('[data-testid="body"]') ?? dialog.querySelector(DIALOG_BODY_857) ?? dialog;
 	return (body.textContent ?? '').replaceAll(/\s+/g, ' ').trim().slice(0, 120);
 }
 

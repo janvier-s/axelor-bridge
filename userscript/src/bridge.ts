@@ -22,7 +22,8 @@ function port(): number {
 function keyFor(element: HTMLElement): string | undefined {
 	const info = editorInfo(element);
 	const target = parseHash(window.location.hash);
-	return info && target ? `${target.action}/${target.id}/${info.field}` : undefined;
+	// AOS 8.5.7 names no field: the editor's model URI stands in until the session resolves it.
+	return info && target ? `${target.action}/${target.id}/${info.field || info.uri}` : undefined;
 }
 
 /** Mutations caused only by our own button/toast nodes must not trigger another scan. */

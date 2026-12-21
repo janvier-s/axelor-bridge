@@ -188,6 +188,41 @@ export const DISCARD_DIALOG_EN = DISCARD_DIALOG_FR
 	.replace('Les modifications en cours seront perdues. Voulez-vous vraiment continuer ?', 'Current changes will be lost. Do you really want to proceed?')
 	.replace('>Annuler<', '>Cancel<');
 
+/*
+ * AOS 8.5.7 markup, captured live on maquette A (French UI, record MetaAction/2495, 2026-12-21), trimmed to
+ * the classes and attributes the bridge relies on. No `data-testid` anywhere.
+ */
+
+/** A form tab on AOS 8.5.7: toolbar (icon-text buttons) and a code editor with no field name in the DOM. */
+export function form857(uri: string, {icons = ['add', 'save', 'arrow_back', 'arrow_drop_down']} = {}) {
+	const tab = document.createElement('div');
+	tab.className = '_tabContent_jgeka_36';
+	tab.innerHTML = `
+		<div class="_container_1z3g3_1"><div class="_toolbar_1udu3_1"><div class="_bar_1azev_1">
+			${icons.map((icon) => `<div class="_itemWrapper_1azev_60"><button class="_item_1azev_60 _btn_1ncgs_2551" type="button"><span class="_title_1azev_80"><span class="_icon_1azev_105 material-symbols-outlined">${icon}</span></span></button></div>`).join('')}
+		</div></div></div>
+		<div class="_formView_1l7xr_1"><div class="_gridItem_8aa3i_10"><div class="_container_1qzge_1"><div class="_content_1qzge_24"><section>
+			<div class="_container_n3use_1" data-keybinding-context="1" data-mode-id="xml">
+				<div class="monaco-editor no-user-select showUnused" role="code" data-uri="${uri}"></div>
+			</div>
+		</section></div></div></div></div>`;
+	return tab;
+}
+
+/** The "more" (arrow_drop_down) menu on AOS 8.5.7, rendered in a popper at the end of `<body>`. */
+export function moreMenu857() {
+	const popper = document.createElement('div');
+	popper.className = '_popper_1y664_1';
+	popper.dataset.popperPlacement = 'bottom-start';
+	popper.innerHTML = `<div class="_wrapper_1y664_14" role="menu"><div><div class="_dropdownMenu_15ouy_1 _dropdown-menu_1ncgs_2866 _show_1ncgs_3153">
+		${['Rafraichir', 'Supprimer', 'Dupliquer'].map((label) => `<button class="_dropdown-item_1ncgs_3793 _menuItem_15ouy_70"><div><div><span class="_menuTitle_1azev_139">${label}</span></div></div></button>`).join('')}
+	</div></div></div>`;
+	return popper;
+}
+
+/** The "changes will be lost" dialog on AOS 8.5.7 (Refresh on a dirty form). */
+export const DISCARD_DIALOG_857 = '<div class="_root_fnlys_1 _dialogRoot_1ekl3_1 _modal_1ncgs_5711" tabindex="-1" data-dialog="true"><div class="_dialog_1ekl3_1 _show_1ekl3_10 _modal-dialog_1ncgs_5745" tabindex="-1"><div class="_modal-content_1ncgs_5774" tabindex="-1"><div class="_modal-header_1ncgs_5824"><div class="_d-flex_1ncgs_7666"><h1 class="_title_fnlys_15 _modal-title_1ncgs_5839 _fs-5_1ncgs_8693">Question</h1></div><button class="_btn-close_1ncgs_5105" tabindex="0"></button></div><div class="_box_fnlys_25 _content_fnlys_19 _modal-body_1ncgs_5779" tabindex="-1"><div>Les modifications en cours seront perdues. Voulez-vous vraiment continuer ?</div></div><div class="_modal-footer_1ncgs_5850"><button class="_btn_1ncgs_2551 _btn-secondary_1ncgs_3192" type="button">Annuler</button><button class="_btn_1ncgs_2551 _btn-primary_1ncgs_3175" type="button">Ok</button></div></div></div></div>';
+
 /** Parses one of the captured dialogs into an element (not attached). */
 export function dialogFrom(html: string): HTMLElement {
 	const template = document.createElement('template');
