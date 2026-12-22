@@ -1,4 +1,5 @@
-import {GROOVY_LANG, ACTION_XML_LANG, GROOVY_KEYWORDS, GROOVY_LITERALS, GROOVY_TYPES, tokenizer, watch, providers, GROOVY_SNIPPETS, xmlSnippets, help, cursorRepo, contexts, previewFields, previewRows, models, api, clearCatalog, resolveModel, simple, setAlt} from './engine.js';
+import {JPQL_LANG, jpqlGrammar, domainPath} from './jpql.js';
+import {enableEditorLanguages, xmlTitle, GROOVY_LANG, ACTION_XML_LANG, GROOVY_KEYWORDS, GROOVY_LITERALS, GROOVY_TYPES, tokenizer, watch, providers, GROOVY_SNIPPETS, xmlSnippets, help, cursorRepo, contexts, previewFields, previewRows, models, api, clearCatalog, resolveModel, simple, setAlt} from './engine.js';
 
 // ---------------------------------------------------------------------------
 // Réglages communs aux champs Monaco d’Axelor.
@@ -212,13 +213,15 @@ function about(panel,trigger) {
   dlg.setAttribute('aria-label','À propos de l’éditeur de code amélioré');
   const head = el('header');
   head.append(icon('code'),el('strong','','Éditeur de code amélioré'),
-    el('small','','v1.6.1'),tool('close','Fermer',()=>dlg.close()));
+    el('small','','v1.7.1'),tool('close','Fermer',()=>dlg.close()));
   const guide = el('div','axp-guide');
   function entry(title,description) {
     guide.append(el('strong','',title),el('p','',description));
   }
   entry('Ce que l’extension ajoute à Axelor',
-    'La coloration Groovy fonctionne dans les champs Groovy et les blocs CDATA des scripts Groovy en XML. Le libellé XML + Groovy apparaît dès que le script contient du texte.');
+    'La coloration suit la balise XML. Les blocs CDATA des scripts utilisent Groovy ou JavaScript (language="js" ou language="javascript"). Les blocs CDATA des domaines utilisent JPQL.');
+  entry('Domaines JPQL',
+    'Dans le CDATA de <domain>, tapez un point après self, une relation ou un alias déclaré avec FROM ou JOIN. Les paramètres comme :critere restent distincts des noms de champs. Ctrl + Espace relance les suggestions.');
   entry('Aide à la rédaction',
     'Après $response, $request ou $em, tapez un point pour afficher les méthodes proposées. Survolez un nom pour lire son aide. Dans une action Axelor, $em nécessite transactional="true".');
   entry('Variables et dépôts',
@@ -578,7 +581,7 @@ function toolbar(m,ed) {
   }
   function title() {
     const id = ed.getModel()?.getLanguageId();
-    label.textContent = id===ACTION_XML_LANG?'XML + Groovy':id==='groovy'?'Groovy':
+    label.textContent = id===ACTION_XML_LANG?xmlTitle(ed.getModel()):id==='groovy'?'Groovy':
       id==='xml'?'XML':id || 'Code';
     const selected=contexts.get(ed.getModel());
     if (selected) label.textContent+=' · '+simple(selected);
@@ -626,6 +629,9 @@ function setup(m) {
       indentationRules:{increaseIndentPattern:/[({[]\s*$/,decreaseIndentPattern:/^\s*[)\]}]/}
     });
   }
+  enableEditorLanguages(JPQL_LANG);
+  if (!has(JPQL_LANG)) L.register({id:JPQL_LANG,aliases:['JPQL Axelor']});
+  L.setMonarchTokensProvider(JPQL_LANG,jpqlGrammar);
   if (!has(ACTION_XML_LANG)) L.register({id:ACTION_XML_LANG,aliases:['XML Axelor']});
   L.setMonarchTokensProvider(ACTION_XML_LANG,{tokenPostfix:'.xml',ignoreCase:true,tokenizer});
   L.setLanguageConfiguration(ACTION_XML_LANG,{
@@ -637,7 +643,7 @@ function setup(m) {
       decreaseIndentPattern:/^\s*(?:<\/|[)\]}])/
     }
   });
-  providers(m);
+  providers(m,domainPath);
   const css = document.createElement('style');
   css.textContent = `
     .axp-panel{

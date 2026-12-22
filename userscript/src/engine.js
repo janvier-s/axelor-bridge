@@ -66,18 +66,47 @@ const rules = {
 const nested = new Set(['plain','comment','dq','sq']);
 const tokenizer = {};
 const scanners = {};
-for (const [state, entries] of Object.entries(rules)) {
+const embedded = {groovy:GROOVY_LANG};
+function compileState(state,entries) {
   tokenizer[state] = entries.map(([re, token, to]) => {
     if (!to) return [re, token];
     const a = { token };
-    if (to === 'back' || state === 'groovy') a.next = '@pop';
-    else if (nested.has(to) || to === 'groovy') a.next = '@' + to;
+    if (to === 'back' || embedded[state]) a.next = '@pop';
+    else if (nested.has(to) || embedded[to]) a.next = '@' + to;
     else a.switchTo = '@' + to;
-    if (to === 'groovy') a.nextEmbedded = GROOVY_LANG;
-    if (state === 'groovy') a.nextEmbedded = '@pop';
+    if (embedded[to]) a.nextEmbedded = embedded[to];
+    if (embedded[state]) a.nextEmbedded = '@pop';
     return [re, a];
   });
   scanners[state] = entries.map(([re,,to]) => [new RegExp(re.source,'iy'), to]);
+}
+
+for (const [state,entries] of Object.entries(rules)) compileState(state,entries);
+
+// Seule l’entrée Tampermonkey autonome installe ces états supplémentaires.
+export function enableEditorLanguages(jpqlLanguage) {
+  embedded.javascript='javascript';
+  compileState('script',[
+    [/language\s*=\s*(?:"(?:js|javascript)"|'(?:js|javascript)')/, 'attribute.value', 'javascriptTag'],
+    ...rules.script
+  ]);
+  compileState('javascriptTag',[...attrs,[/>/,'delimiter','javascriptBody']]);
+  compileState('javascriptBody',[
+    [/<!\[CDATA\[/,'delimiter.cdata','javascript'],
+    ...rules.body.slice(1)
+  ]);
+  compileState('javascript',[[/\]\]>/,'delimiter.cdata','javascriptBody']]);
+
+  embedded.jpql=jpqlLanguage;
+  compileState('root',[[/<(?:[\w.-]+:)?domain(?=[\s/>]|$)/, 'tag', 'domainTag'],...rules.root]);
+  compileState('domainTag',[...attrs,[/>/,'delimiter','domainBody']]);
+  compileState('domainBody',[
+    [/<!\[CDATA\[/,'delimiter.cdata','jpql'],
+    [/<!--/,'comment','comment'],
+    [/<\/(?:[\w.-]+:)?domain\s*>/,'tag','root'],
+    [/[^<]+/,'']
+  ]);
+  compileState('jpql',[[/\]\]>/,'delimiter.cdata','domainBody']]);
 }
 
 // Index par ligne. Après une modification, arrêter dès que l'état
@@ -88,7 +117,7 @@ function scan(text, input) {
   let pos = 0, found = false;
   const marks = [[0,state]];
   while (pos < text.length) {
-    if (state === 'groovy') {
+    if (embedded[state]) {
       const start = pos;
       pos = text.indexOf(']]>',pos);
       if (!found && /\S/.test(text.slice(start,pos<0 ? text.length : pos))) found = true;
@@ -146,6 +175,12 @@ function context(model,p) {
     state = s;
   }
   return state;
+}
+
+export function xmlTitle(model) {
+  const rows=index(model).rows;
+  const has=language=>rows.some(row=>row.marks.some(([,state])=>state===language));
+  return ['XML',has('groovy') && 'Groovy',has('javascript') && 'JavaScript',has('jpql') && 'JPQL'].filter(Boolean).join(' + ');
 }
 
 const watched = new WeakSet();
@@ -839,7 +874,7 @@ function cursorRepo(ed) {
   return match && !/\n\s*[^.\s?]/.test(match[2]) ? match[1] : '';
 }
 
-function createProvider(L, bridge=false) {
+function createProvider(L, bridge=false, domainPath) {
   const K = L.CompletionItemKind;
   function snippet(label,body,detail,kind=K.Snippet) {
     return {label, kind, detail,
@@ -950,7 +985,8 @@ function createProvider(L, bridge=false) {
   const provider = {
     triggerCharacters:['.','$','<','(','_', '"',"'",'-',',',':'],
     provideCompletionItems(model,p,ctx,token) {
-      const mode=context(model,p), line=model.getLineContent(p.lineNumber);
+      const xmlState=context(model,p), line=model.getLineContent(p.lineNumber);
+      const mode=xmlState==='domainBody'?'root':xmlState;
       const left=line.slice(0,p.column-1), word=left.match(/\$?\w*$/)[0];
       const version=model.getVersionId?.();
       const stale=()=>token?.isCancellationRequested || model.isDisposed?.() || version!==model.getVersionId?.();
@@ -978,6 +1014,13 @@ function createProvider(L, bridge=false) {
       });
       const path=(type,text,kind)=>paths(type,text.match(pathEnd),kind);
       const picked=contexts.get(model);
+      if (mode==='jpql' && domainPath) {
+        const source=beforeCursor(model,p,left);
+        const scope=xmlScope(source,model,p);
+        const parent=[...scope.stack].reverse().find(t=>t.attrs.model);
+        const ref=domainPath(source,parent?.attrs.model || picked);
+        return ref ? path(ref.type,ref.trail+ref.prefix,'filter') : empty;
+      }
       const script=mode==='groovy' && model.getLanguageId()!==GROOVY_LANG;
       const markup=mode==='sq' || mode==='dq';
       let source, owner=picked, expression=false;
@@ -1107,8 +1150,8 @@ function createProvider(L, bridge=false) {
   return provider;
 }
 
-function providers(m) {
-  const L=m.languages, provider=createProvider(L);
+function providers(m,domainPath) {
+  const L=m.languages, provider=createProvider(L,false,domainPath);
   for (const id of [GROOVY_LANG,ACTION_XML_LANG,'xml']) {
     L.registerCompletionItemProvider(id,provider);
     L.registerHoverProvider(id,provider);

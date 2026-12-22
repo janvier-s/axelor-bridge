@@ -5,10 +5,10 @@ const vm=require('node:vm');
 (async()=>{
 const document=Object.assign(new EventTarget(),{cookie:'CSRF-TOKEN=ok',head:{append(){}},querySelector:()=>true,createElement:()=>({})});
 const window=new EventTarget(),location={href:'http://localhost:8080/a/',pathname:'/a/'};
-let text=['<form/>'],lang='xml',content,dispose,methods={},hovers={},options={readOnly:true},version=0,deny=false,changed;
+let text=['<form/>'],lang='xml',content,dispose,methods={},hovers={},grammars={},options={readOnly:true},version=0,deny=false,changed;
 const model={getVersionId:()=>version,getLanguageId:()=>lang,getLineCount:()=>text.length,getLineContent:i=>text[i-1],onDidChangeContent:fn=>content=fn,onWillDispose:()=>{},onDidChangeLanguage:()=>{}};
 const editor={getPosition:()=>({lineNumber:1,column:1}),getModel:()=>model,getDomNode:()=>document.querySelector('.monaco-editor'),updateOptions:o=>Object.assign(options,o),layout(){},onDidDispose:f=>dispose=f,onDidChangeModel(){},onDidChangeModelLanguage:f=>changed=f,focus(){}};
-const m={editor:{getEditors:()=>[],getModels:()=>[model],onDidCreateEditor(){},onDidCreateModel(){},setModelLanguage:(x,id)=>{lang=id;changed?.()}},languages:{getLanguages:()=>[],register(){},setMonarchTokensProvider(){},setLanguageConfiguration(){},registerCompletionItemProvider:(k,p)=>methods[k]=p,registerHoverProvider:(k,p)=>hovers[k]=p,CompletionItemKind:{Method:1,Field:2,Snippet:3,Variable:4},CompletionItemInsertTextRule:{InsertAsSnippet:4},IndentAction:{}}};
+const m={editor:{getEditors:()=>[],getModels:()=>[model],onDidCreateEditor(){},onDidCreateModel(){},setModelLanguage:(x,id)=>{lang=id;changed?.()}},languages:{getLanguages:()=>[],register(){},setMonarchTokensProvider:(k,v)=>grammars[k]=v,setLanguageConfiguration(){},registerCompletionItemProvider:(k,p)=>methods[k]=p,registerHoverProvider:(k,p)=>hovers[k]=p,CompletionItemKind:{Method:1,Field:2,Snippet:3,Variable:4},CompletionItemInsertTextRule:{InsertAsSnippet:4},IndentAction:{}}};
 const calls=[],models=['com.axelor.auth.db.User','org.test.Person','org.test.Team','org.other.Team'];
 const fetch=async(u,opt={})=>{
 const url=String(u),body=opt.body&&JSON.parse(opt.body);calls.push({url,body,csrf:opt.headers?.['X-CSRF-Token']});
@@ -123,6 +123,70 @@ await check('<form model="org.test.Person"><field expr="eval: |"/>','name',true)
 await check('<action-script><script language="js"><![CDATA[__repo__(Person).all().order("|")]]></script></action-script>','name',true,true);
 await check('<action-script><script language="groovy"><![CDATA[__repo__(Person).all().order("|")]]></script></action-script>','name',true);
 await check('def p = __repo__(Person).all().fetchOne()\n p.teams[0].|','teamName');
+// Les suggestions de domaines passent par le script autonome compilé, sans le pont.
+const domain=body=>view+'\n  <domain><![CDATA[\n    '+body+'\n  ]]></domain>\n</action-view>';
+const sub='exists (select 1 from Person as p where ';
+const beforeDomain=calls.length;
+const field=await check(domain('self.team.te|'),'teamName',true);
+if(field?.range?.startColumn!==15 || field?.range?.endColumn!==17) fails.push('plage du champ');
+for(const [expr,want,absent=false] of [
+  ['COALESCE(self.|,false) = false','amount'],
+  ['self.amount > :minimum AND self.team.|','teamName'],
+  [sub+'p.|)','name'],[sub+'p.team.|)','teamName'],
+  ['EXISTS (SELECT 1 FROM org.test.Team t\n WHERE t.|)','teamName'],
+  ['exists (select 1 from Person p left join p.team t where t.|)','teamName'],
+  [sub+'exists (select 1 from org.test.Team p where p.|))','teamName'],
+  [sub+'exists (select 1 from org.test.Team p where 1=1) and p.|)','amount'],
+  [sub+'1=1) and p.|','name',true],
+  ['exists (select 1 from Team t where t.|)','teamName',true],
+  ["self.name = 'a''self.|'","name",true],
+  ['-- self.|','name',true],['/* self.| */','name',true],
+  ["'from Person p' and p.|",'name',true],
+  ['/* from Person p */ p.|','name',true],
+  ['self.|','hiddenField',true],['self.|','password',true],
+  ['self.|','getTeam',true],[':self.|','name',true]
+]) await check(domain(expr),want,true,absent);
+await check(view+'<label><![CDATA[self.|]]></label>','name',true,true);
+await check(view+'<domain><![CDATA[self.name = :value]]></domain><label><![CDATA[self.|]]></label>','name',true,true);
+await check(view+'<domain><![CDATA[self.name = :value]]></domain><script language="groovy"><![CDATA[__repo__(Person).|]]></script>','find',true);
+if(calls.slice(beforeDomain).some(c=>c.body)) fails.push('lecture de données dans un domaine');
+assert.deepEqual(fails,[]);
+const classify = async xml=>{
+  text=xml.split('\n');version++;content({isFlush:true});await wait(180);return lang;
+};
+assert.equal(await classify(domain('self.name = :_name')),'axelor-action-xml');
+assert.equal(await classify('<label><![CDATA[self.name = :name]]></label>'),'xml');
+assert.equal(await classify('<script language="groovy"><![CDATA[return true]]></script>'),'axelor-action-xml');
+// Vérifier le routage Monarch en plus de la détection du langage par l’index.
+const xmlGrammar=grammars['axelor-action-xml'].tokenizer;
+for (const language of ['"js"',"'javascript'",'"JavaScript"']) {
+  const opening='language = '+language;
+  const xml='<script type="text" '+opening+'><![CDATA[const x = "ok";]]></script>';
+  assert.equal(await classify(xml),'axelor-action-xml',language);
+  const transition=(state,value)=>{
+    const rule=xmlGrammar[state].find(([pattern])=>new RegExp('^(?:'+pattern.source+')','i').test(value));
+    assert.ok(rule,state+' '+value);
+    return rule[1];
+  };
+  const tag=transition('script',opening).switchTo.slice(1);
+  const body=transition(tag,'>').switchTo.slice(1);
+  const cdata=transition(body,'<![CDATA[');
+  assert.equal(cdata.nextEmbedded,'javascript');
+  assert.equal(transition(cdata.next.slice(1),']]>').nextEmbedded,'@pop');
+  assert.equal(transition(body,'</script>').switchTo,'@root');
+  await check(xml.replace('const x = "ok";','__repo__(Person).|'),'find',true,true);
+  await check(xml+domain('self.team.|'),'teamName',true);
+  await check(xml+'<script language="groovy"><![CDATA[__repo__(Person).|]]></script>','find',true);
+}
+assert.equal(await classify('<script language="other"><![CDATA[return true]]></script>'),'xml');
+assert.equal(await classify('<script data-language="js"><![CDATA[return true]]></script>'),'xml');
+assert.equal(await classify('<script language="js"/> <label><![CDATA[text]]></label>'),'xml');
+const jq=grammars['axelor-jpql'];
+assert.ok(jq && jq.ignoreCase);
+for(const [sample,kind] of [['COALESCE(', 'type'],['EXISTS ', 'keyword'],[':_phaseName','variable'],["'a''b'",'string'],['>=','operator'],['-12','number']]){
+  const rule=jq.tokenizer.root.find(([re])=>new RegExp('^(?:'+re.source+')','i').test(sample));
+  assert.equal(rule?.[1],kind,sample);
+}
 out.range=order?.range;out.desc=code?.detail;out.calls=calls.map(c=>c.url.split('/').slice(-2).join('/'));
 assert.deepEqual(fails,[]);
 console.log(cases.length+' contrôles réussis avec des métadonnées simulées.');
