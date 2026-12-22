@@ -1,0 +1,98 @@
+{
+  "scopeName": "text.xml.axelor",
+  "patterns": [
+    {
+      "begin": "(?i:<(?:[\\w.-]+:)?domain)(?=[\\s/>]|$)",
+      "end": "(?i:</(?:[\\w.-]+:)?domain\\s*>|/>)",
+      "captures": {"0": {"name": "entity.name.tag.xml"}},
+      "patterns": [
+        {
+          "begin": "<!\\[CDATA\\[",
+          "end": "\\]\\]>",
+          "captures": {"0": {"name": "punctuation.definition.string.xml"}},
+          "contentName": "meta.embedded.block.jpql",
+          "patterns": [{"include": "#jpql"}]
+        },
+        {"include": "#attributes"}
+      ]
+    },
+    {
+      "begin": "(?i:<script)(?=[\\s/>]|$)",
+      "end": "(?i:</script\\s*>|/>)",
+      "captures": {"0": {"name": "entity.name.tag.xml"}},
+      "patterns": [
+        {
+          "begin": "(?i:(?<![\\w:.-])language\\s*=\\s*([\"'])(?:js|javascript)\\1)",
+          "beginCaptures": {"0": {"name": "string.quoted.xml"}},
+          "end": "(?i:(?=</script\\s*>|/>))",
+          "patterns": [
+            {
+              "begin": "<!\\[CDATA\\[",
+              "end": "\\]\\]>",
+              "captures": {"0": {"name": "punctuation.definition.string.xml"}},
+              "contentName": "meta.embedded.block.javascript",
+              "patterns": [
+                {
+                  "comment": "Bound the last line so an inline comment cannot consume the CDATA terminator.",
+                  "match": ".+?(?=\\]\\]>)",
+                  "captures": {"0": {"patterns": [{"include": "source.js"}]}}
+                },
+                {"include": "source.js"}
+              ]
+            },
+            {"include": "#attributes"}
+          ]
+        },
+        {
+          "begin": "(?i:(?<![\\w:.-])language\\s*=\\s*([\"'])groovy\\1)",
+          "beginCaptures": {"0": {"name": "string.quoted.xml"}},
+          "end": "(?i:(?=</script\\s*>|/>))",
+          "patterns": [
+            {
+              "begin": "<!\\[CDATA\\[",
+              "end": "\\]\\]>",
+              "captures": {"0": {"name": "punctuation.definition.string.xml"}},
+              "contentName": "meta.embedded.block.groovy",
+              "patterns": [
+                {
+                  "comment": "A Groovy variable declaration can otherwise consume the closing XML.",
+                  "match": ".+?(?=\\]\\]>)",
+                  "captures": {"0": {"patterns": [{"include": "source.groovy"}]}}
+                },
+                {"include": "source.groovy"}
+              ]
+            },
+            {"include": "#attributes"}
+          ]
+        },
+        {"include": "#attributes"}
+      ]
+    },
+    {"include": "text.xml"}
+  ],
+  "repository": {
+    "attributes": {
+      "patterns": [
+        {"include": "text.xml#comments"},
+        {"include": "text.xml#doublequotedString"},
+        {"include": "text.xml#singlequotedString"},
+        {"match": "[\\w:.-]+(?=\\s*=)", "name": "entity.other.attribute-name.xml"},
+        {"match": ">", "name": "punctuation.definition.tag.end.xml"},
+        {"begin": "<!\\[CDATA\\[", "end": "\\]\\]>", "name": "string.unquoted.cdata.xml"}
+      ]
+    },
+    "jpql": {
+      "patterns": [
+        {"match": "--.*?(?=\\]\\]>|$)", "name": "comment.line.double-dash.jpql"},
+        {"begin": "/\\*", "end": "\\*/|(?=\\]\\]>)", "name": "comment.block.jpql"},
+        {"match": "'(?:''|[^'\\]]|\\](?!\\]>))*'|\"(?:\"\"|[^\"\\]]|\\](?!\\]>))*\"", "name": "string.quoted.jpql"},
+        {"match": "(?i::[a-z_]\\w*|\\?\\d+)", "name": "variable.parameter.jpql"},
+        {"match": "(?i:\\b(?:select|distinct|from|as|where|join|inner|left|outer|right|fetch|on|group|by|having|order|asc|desc|and|or|not|is|null|empty|true|false|in|like|escape|between|exists|all|any|some|member|of|case|when|then|else|end|new|update|set|delete|current_date|current_time|current_timestamp)\\b)", "name": "keyword.control.jpql"},
+        {"match": "(?i:[a-z_]\\w*)(?=\\s*\\()", "name": "support.function.jpql"},
+        {"match": "[+-]?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?", "name": "constant.numeric.jpql"},
+        {"match": "<>|!=|<=|>=|[=<>+*/%-]", "name": "keyword.operator.jpql"},
+        {"match": "[\\w]+", "name": "variable.other.jpql"}
+      ]
+    }
+  }
+}

@@ -67,6 +67,55 @@ suite('axelor', () => {
 		return {client, axelor, editor};
 	}
 
+	test('XML syntax selects the embedded languages only for bridged files', async () => {
+		const client = await connect();
+		try {
+			const axelor = {...meta(), language: 'javascript'};
+			const text = '<script language="js"><![CDATA[const x = 1;]]></script>\n<domain><![CDATA[self.]]></domain>';
+			client.send({...textMessage(text, axelor), syntax: 'xml', assistance: true});
+			await waitFor('bridge ready', () => typed(client, 'config')[0]);
+			const editor = await waitFor('editor', () => editorFor({...axelor, language: 'js'}));
+			assert.equal(editor.document.languageId, 'axelor-xml');
+			assert.equal(editor.document.getText(), text);
+			const pos = editor.document.positionAt(text.indexOf('self.') + 5);
+			const pending = vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', editor.document.uri, pos);
+			const request = await waitFor('domain completion', () => typed(client, 'assist').find(m => m.op === 'complete'));
+			client.send({type: 'assisted', id: request.id, items: [{label: 'amount', kind: 'Field', insertText: 'amount', start: pos.character, end: pos.character}]});
+			assert.ok((await pending).items.some(item => item.label === 'amount'));
+			const plain = await vscode.workspace.openTextDocument({language: 'xml', content: text});
+			assert.equal(plain.languageId, 'xml');
+		} finally {
+			client.socket.close();
+		}
+	});
+
+	test('VS Code tokenizes mixed CDATA and returns to XML after each block', async () => {
+		// The token capture command infers language from the filename, ignoring open editors.
+		const files = vscode.workspace.getConfiguration('files');
+		const original = files.inspect('associations')?.globalValue;
+		const uri = vscode.Uri.joinPath(vscode.workspace.workspaceFolders![0].uri, 'mixed.axsample');
+		try {
+			await files.update('associations', {'*.axsample': 'axelor-xml'}, vscode.ConfigurationTarget.Global);
+			await fs.writeFile(uri.fsPath, [
+				'<action-view model="org.test.Person">',
+				'<x:domain><![CDATA[SELECT p FROM Person p WHERE p.name = :name]]></x:domain>',
+				'<script language="js"><![CDATA[const x = 1; // comment]]></script>',
+				"<script type='text'\n language='JavaScript'><![CDATA[let text = 'ok';]]></script>",
+				'<script language="groovy"><![CDATA[def answer = 42]]></script>',
+				'<script data-language="js"><![CDATA[plain]]></script>',
+				'<label><![CDATA[plain]]></label></action-view>',
+			].join('\n'));
+			const tokens = await vscode.commands.executeCommand<Array<{c: string; t: string}>>('_workbench.captureSyntaxTokens', uri);
+			for (const [word, scope] of [['SELECT', 'keyword.control.jpql'], [':name', 'variable.parameter.jpql'],
+				['const', 'storage.type.js'], ['let', 'storage.type.js'], ['def', 'storage.type.def.groovy'], ['label', 'entity.name.tag']]) {
+				assert.ok(tokens.some(t => t.c === word && t.t.includes(scope)), word);
+			}
+			assert.ok(!tokens.some(t => t.c.includes('plain') && t.t.includes('meta.embedded')));
+		} finally {
+			await files.update('associations', original, vscode.ConfigurationTarget.Global);
+		}
+	});
+
 	async function setSaveToAxelor(value: boolean) {
 		await vscode.workspace.getConfiguration('axelorBridge').update('saveToAxelor', value, vscode.ConfigurationTarget.Global);
 	}
@@ -473,7 +522,8 @@ suite('axelor', () => {
 		const client = await connect();
 		const info = meta();
 		client.send({...textMessage('<form/>', info), assistance: true});
-		await waitFor('connected', () => editorFor(info));
+		await waitFor('bridge ready', () => typed(client, 'config')[0]);
+		await waitFor('active editor', () => editorFor(info) && vscode.window.activeTextEditor === editorFor(info));
 		const shown: string[][] = [];
 		api.ui.showQuickPick = async (items) => {
 			shown.push(items.map(i => i.label));

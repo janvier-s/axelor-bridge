@@ -430,7 +430,8 @@ export class Session {
 			assistance: true,
 			title: document.title,
 			url: window.location.href,
-			syntax: detectLanguage(this.currentText(), this.info?.language ?? 'plaintext'),
+			// Keep meta.language for the history path. Syntax describes the whole document.
+			syntax: this.info?.language ?? 'plaintext',
 			text: this.currentText(),
 			selections: this.selections(),
 			axelor: this.meta(),

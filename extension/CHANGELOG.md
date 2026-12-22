@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- Le mode XML Axelor colore les blocs CDATA en JPQL, JavaScript ou Groovy selon leur balise. Les chemins des fichiers et leur historique sont conservés.
+- Le script du pont 0.3.1 complète les champs après `self.`, une relation ou un alias de `FROM` ou `JOIN` dans les domaines JPQL.
+
 ## 0.3.0
 
 - Une commande permet de transférer le serveur entre deux fenêtres quand le pont est libre.

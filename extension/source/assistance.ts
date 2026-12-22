@@ -98,7 +98,10 @@ async function preview() {
 
 export function activate(subscriptions: Subscriptions, root: vscode.Uri) {
 	subscriptions.push(vscode.commands.registerCommand('axelorBridge.preview', preview));
-	const selector = {scheme: 'file', pattern: new vscode.RelativePattern(root, '**/*.{xml,groovy}')};
+	const selector = [
+		{scheme: 'file', pattern: new vscode.RelativePattern(root, '**/*.{xml,groovy}')},
+		{scheme: 'file', language: 'axelor-xml', pattern: new vscode.RelativePattern(root, '**/*')},
+	];
 	subscriptions.push(vscode.languages.registerCompletionItemProvider(selector, {
 		async provideCompletionItems(doc, pos, token) {
 			const result = await atCursor(doc, pos, token, 'complete');

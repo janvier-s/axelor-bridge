@@ -93,6 +93,14 @@ describe('Session on AOS 8.5.7 (no data-testid)', () => {
 });
 
 describe('Session', () => {
+	it('keeps the history path but sends the XML container as syntax', async () => {
+		setup();
+		record.xml = '<action-script><script language="js"><![CDATA[const x = 1]]></script></action-script>';
+		model.setValue(record.xml);
+		const [first] = (await connect()).messages();
+		expect(first.axelor).toMatchObject({language: 'javascript'});
+		expect(first.syntax).toBe('xml');
+	});
 	it('answers on the connected socket without applying edits', async () => {
 		setup();
 		const socket = await connect();

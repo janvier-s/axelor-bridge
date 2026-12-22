@@ -83,7 +83,7 @@ function compileState(state,entries) {
 
 for (const [state,entries] of Object.entries(rules)) compileState(state,entries);
 
-// Seule l’entrée Tampermonkey autonome installe ces états supplémentaires.
+// Les deux scripts utilisent les mêmes états pour reconnaître les blocs CDATA.
 export function enableEditorLanguages(jpqlLanguage) {
   embedded.javascript='javascript';
   compileState('script',[

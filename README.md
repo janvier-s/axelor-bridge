@@ -21,7 +21,11 @@ Les deux scripts embarquent le moteur de `userscript/src/engine.js`. Vérifiez l
 
 ## Assistance dans VS Code
 
-Installez ensemble l’extension et le script du pont en version 0.3.0. Dans un fichier Groovy ou XML connecté, utilisez Ctrl+Espace ou tapez un point après `__repo__(SaleOrder).all()`. Les suggestions incluent les méthodes, les champs accessibles, les relations, les extraits et les attributs XML. Le moteur reconnaît le Groovy dans les blocs CDATA des scripts Groovy. Survolez `__repo__` pour afficher l’aide. F12 recherche les déclarations locales simples, par exemple `def commande`, dans le fichier actif.
+Installez ensemble l’extension et le script du pont en version 0.3.1. Dans un fichier Groovy ou XML connecté, utilisez Ctrl+Espace ou tapez un point après `__repo__(SaleOrder).all()`. Les suggestions incluent les méthodes, les champs accessibles, les relations, les extraits et les attributs XML. Le moteur reconnaît le Groovy dans les blocs CDATA des scripts Groovy. Survolez `__repo__` pour afficher l’aide. F12 recherche les déclarations locales simples, par exemple `def commande`, dans le fichier actif.
+
+Fermez les fichiers du pont après avoir sauvegardé vos modifications. Rechargez la fenêtre VS Code et la page Axelor, puis rouvrez le champ. Le mode **XML Axelor** conserve le chemin de l’historique, même pour un fichier nommé `.js` ou `.groovy`. Les autres fichiers XML gardent leur mode habituel.
+
+Dans le CDATA de `<domain>`, vérifiez la couleur des mots-clés JPQL et des paramètres comme `:critere`. Tapez `self.` dans une vue avec un modèle déclaré, puis essayez une relation ou un alias de `FROM` ou `JOIN`. Les suggestions dépendent du modèle et des droits de la session connectée. Dans le CDATA de `<script>`, la coloration suit `language="js"`, `language="javascript"` ou `language="groovy"`. Le pont ne lance pas ces scripts.
 
 La commande **Axelor Bridge : Aperçu des données** propose un modèle puis un champ simple, ou l’identifiant seul. Elle affiche jusqu’à dix lignes en lecture seule. La page effectue les requêtes avec sa session. Le pont ne conserve pas les lignes de l’aperçu. Les champs masqués, sensibles, chiffrés, volumineux et relationnels sont exclus de ce choix.
 

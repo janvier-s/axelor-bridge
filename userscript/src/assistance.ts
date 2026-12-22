@@ -1,12 +1,15 @@
 import type {Assist, Assisted} from '../../shared/protocol.js';
 import {textRevision} from '../../shared/rules.js';
-import {createProvider, models, previewFields, previewRows} from './engine.js';
+import {createProvider, enableEditorLanguages, models, previewFields, previewRows} from './engine.js';
+import {domainPath, JPQL_LANG} from './jpql.js';
+
+enableEditorLanguages(JPQL_LANG);
 
 // The engine uses symbolic kind names here. VS Code maps those to its own enum.
 const provider = createProvider({
 	CompletionItemKind: new Proxy<Record<string, string>>({}, {get: (_, name) => String(name)}),
 	CompletionItemInsertTextRule: {InsertAsSnippet: 1},
-}, true);
+}, true, domainPath);
 
 export async function assist(request: Assist, text: string, language: string): Promise<Assisted> {
 	const reply: Assisted = {type: 'assisted', id: request.id, items: []};

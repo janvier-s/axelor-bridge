@@ -78,7 +78,12 @@ async function openField(relPath: string, message: TextMessage): Promise<Field> 
 		await fs.promises.writeFile(uri.fsPath, message.text, 'utf8');
 	}
 
-	const document = await vscode.workspace.openTextDocument(uri);
+	let document = await vscode.workspace.openTextDocument(uri);
+	// A script's historical filename may end in .js or .groovy even though it contains XML.
+	if (message.axelor && (message.syntax === 'xml' || message.syntax === 'axelor-action-xml')
+		&& document.languageId !== 'axelor-xml') {
+		document = await vscode.languages.setTextDocumentLanguage(document, 'axelor-xml');
+	}
 	await vscode.window.showTextDocument(document, {
 		viewColumn: existingViewColumn(uri) ?? vscode.ViewColumn.Active,
 		preview: false,

@@ -6,6 +6,26 @@ import {assist} from '../src/assistance.js';
 
 afterEach(() => { clearCatalog(); vi.unstubAllGlobals(); });
 
+it('completes JPQL paths in domains only, including FROM and JOIN aliases', async () => {
+	vi.stubGlobal('fetch', async (url: URL) => Response.json({status: 0, data: url.pathname.endsWith('/models')
+		? ['org.test.Person', 'org.test.Team'] : {fields: url.pathname.endsWith('Team')
+			? [{name: 'teamName', type: 'STRING'}]
+			: [{name: 'amount', type: 'DECIMAL'}, {name: 'team', type: 'MANY_TO_ONE', target: 'org.test.Team'}]}}));
+	const complete = async (expr: string, tag = 'domain') => {
+		const start = '<action-view model="org.test.Person"><' + tag + '><![CDATA[\n';
+		const text = start + expr + ']]></' + tag.split(' ')[0] + '></action-view>';
+		return (await assist({type: 'assist', id: 1, op: 'complete', revision: textRevision(text),
+			line: 2, column: expr.length + 1}, text, 'xml')).items.map(i => i.label);
+	};
+	expect(await complete('self.am')).toContain('amount');
+	expect(await complete('self.team.')).toContain('teamName');
+	expect(await complete('exists (select 1 from Person p where p.')).toContain('amount');
+	expect(await complete('exists (select 1 from Person p join p.team t where t.')).toContain('teamName');
+	expect(await complete(':self.')).toEqual([]);
+	expect(await complete('self.', 'label')).toEqual([]);
+	expect(await complete('__repo__(Person).', 'script language="js"')).toEqual([]);
+});
+
 it('returns snippets, Groovy in XML, field paths and hover without standalone Monaco', async () => {
 	const ask = async (text: string, language = 'groovy', op: 'complete' | 'hover' = 'complete') =>
 		assist({type: 'assist', id: 1, op, revision: textRevision(text.replace('|', '')), line: 1, column: text.indexOf('|') + 1}, text.replace('|', ''), language);
