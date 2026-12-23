@@ -5,6 +5,7 @@ import process from 'node:process';
 import * as vscode from 'vscode';
 import WebSocket from 'ws';
 import type {AxelorMeta} from '../../../shared/protocol.js';
+import type {TestApi} from '../../source/axelor.js';
 import {History} from '../../source/history.js';
 import {recordRelPath} from '../../source/naming.js';
 
@@ -107,12 +108,13 @@ const textsOf = (client: Client) => client.received.filter((message) => typeof m
 
 suite('session', () => {
 	let extensionId = '';
+	let api: TestApi;
 
 	suiteSetup(async () => {
 		const extension = vscode.extensions.all.find((ext) => (ext.packageJSON as {name?: string}).name === 'axelor-bridge');
 		assert.ok(extension, 'extension under test is loaded');
 		extensionId = extension.id;
-		await extension.activate();
+		api = await extension.activate() as TestApi;
 		assert.equal(vscode.workspace.getConfiguration('axelorBridge').get('serverPort'), port);
 	});
 
@@ -285,19 +287,25 @@ suite('session', () => {
 		await assert.rejects(fetch(`http://[::1]:${port}/`), 'not reachable over IPv6 / other interfaces');
 	});
 
-		test('rejects unknown origin', async () => {
-		const socket = new WebSocket(`ws://127.0.0.1:${port}`, {origin: 'https://evil.com'});
-		socket.on('error', () => {/* Expected when the server refuses */});
-		await Promise.race([
-			new Promise<void>((resolve) => {
-				socket.once('close', () => {
-					resolve();
-				});
-			}),
-			sleep(5000).then(() => {
-				throw new Error('socket from unknown origin was not closed');
-			}),
-		]);
-		assert.equal(socket.readyState, WebSocket.CLOSED);
+	test('rejects unknown origin', async () => {
+		const originalWarn = api.ui.showWarningMessage;
+		api.ui.showWarningMessage = async () => undefined;
+		try {
+			const socket = new WebSocket(`ws://127.0.0.1:${port}`, {origin: 'https://evil.com'});
+			socket.on('error', () => {/* Expected when the server refuses */});
+			await Promise.race([
+				new Promise<void>((resolve) => {
+					socket.once('close', () => {
+						resolve();
+					});
+				}),
+				sleep(5000).then(() => {
+					throw new Error('socket from unknown origin was not closed');
+				}),
+			]);
+			assert.equal(socket.readyState, WebSocket.CLOSED);
+		} finally {
+			api.ui.showWarningMessage = originalWarn;
+		}
 	});
 });

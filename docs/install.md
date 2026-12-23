@@ -11,8 +11,8 @@
 
 1. Installez l'extension [Tampermonkey](https://www.tampermonkey.net/).
 2. Installez le script « Axelor ↔ VS Code bridge » depuis [Greasy Fork](https://greasyfork.org/en/scripts/611985-axelor-vs-code-bridge) et acceptez l'installation dans Tampermonkey.
-3. Par défaut, le script s'exécute sur `http://localhost:8080`, `https://*.aos.pok.biz` et `https://*.aos.pok.mobi` (et les domaines nus `aos.pok.biz` et `aos.pok.mobi`). Pour un autre serveur Axelor : Tampermonkey → le script → Réglages → **Correspondances utilisateur** → ajoutez l'adresse, par exemple `https://erp.exemple.com/*`.
-4. Dans VS Code, ajoutez la même adresse (sans le chemin) à `axelorBridge.allowedOrigins`, par exemple `https://erp.exemple.com` ; `https://*.exemple.com` autorise tous les sous-domaines.
+3. Pour votre serveur Axelor : Tampermonkey → le script → Réglages → **Correspondances utilisateur** → ajoutez l'adresse, par exemple `https://erp.exemple.com/*` (ou utilisez l'extension Chrome Axelor Bridge, active sans réglage d'origine).
+4. Au premier clic sur **Modifier dans VS Code** depuis un nouveau serveur, VS Code affiche une notification permettant d'autoriser le serveur (ou `https://*.exemple.com`) en un clic et l'ajoute à `axelorBridge.allowedOrigins`.
 5. Chrome peut demander l'accès au réseau local : acceptez une seule fois.
 
 ## 3. Utilisation

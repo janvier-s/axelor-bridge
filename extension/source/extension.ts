@@ -13,7 +13,7 @@ import * as codelens from './codelens.js';
 import {History} from './history.js';
 import {ghostTextRelPath, recordRelPath} from './naming.js';
 import {browserText, documents, sendToBrowser, type Field} from './state.js';
-import {Eaddrinuse, peer, startServer, stopServer} from './server.js';
+import {clearDeniedOrigins, Eaddrinuse, peer, startServer, stopServer} from './server.js';
 import {registerCommand, type Subscriptions} from './vscode.js';
 
 export {sendToBrowser} from './state.js';
@@ -389,6 +389,10 @@ async function start(subscriptions: Subscriptions, transfer = false): Promise<vo
 }
 
 async function onConfigurationChange(event: vscode.ConfigurationChangeEvent) {
+	if (event.affectsConfiguration('axelorBridge.allowedOrigins')) {
+		clearDeniedOrigins();
+	}
+
 	if (event.affectsConfiguration('axelorBridge.serverPort')) {
 		await start(context.subscriptions);
 	}

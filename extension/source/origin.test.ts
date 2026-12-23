@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {isAllowedOrigin} from './origin.js';
+import {isAllowedOrigin, normaliseOrigin, wildcardForOrigin} from './origin.js';
 
 const defaults = ['http://localhost:8080'];
 
@@ -36,20 +36,47 @@ describe('isAllowedOrigin', () => {
 	});
 
 	describe('wildcard entries', () => {
-		const wild = ['https://*.aos.pok.biz'];
+		const wild = ['https://*.erp.example.com'];
 
 		it('matches subdomains over the same scheme', () => {
-			expect(isAllowedOrigin('https://prod.aos.pok.biz', wild)).toBe(true);
-			expect(isAllowedOrigin('https://aos-maquette-a.aos.pok.biz', wild)).toBe(true);
+			expect(isAllowedOrigin('https://prod.erp.example.com', wild)).toBe(true);
+			expect(isAllowedOrigin('https://maquette-a.erp.example.com', wild)).toBe(true);
 		});
 
 		it('rejects the bare domain, other schemes, other ports and lookalikes', () => {
-			expect(isAllowedOrigin('https://aos.pok.biz', wild)).toBe(false);
-			expect(isAllowedOrigin('http://prod.aos.pok.biz', wild)).toBe(false);
-			expect(isAllowedOrigin('https://prod.aos.pok.biz:8443', wild)).toBe(false);
-			expect(isAllowedOrigin('https://prod.aos.pok.biz.evil.com', wild)).toBe(false);
-			expect(isAllowedOrigin('https://evilaos.pok.biz', wild)).toBe(false);
-			expect(isAllowedOrigin('https://x.aos.pok.mobi', wild)).toBe(false);
+			expect(isAllowedOrigin('https://erp.example.com', wild)).toBe(false);
+			expect(isAllowedOrigin('http://prod.erp.example.com', wild)).toBe(false);
+			expect(isAllowedOrigin('https://prod.erp.example.com:8443', wild)).toBe(false);
+			expect(isAllowedOrigin('https://prod.erp.example.com.evil.com', wild)).toBe(false);
+			expect(isAllowedOrigin('https://evilerp.example.com', wild)).toBe(false);
+			expect(isAllowedOrigin('https://x.erp.example.org', wild)).toBe(false);
 		});
+	});
+});
+
+describe('normaliseOrigin', () => {
+	it('returns canonical http/https origins and rejects others', () => {
+		expect(normaliseOrigin('https://ERP.Example.com/foo')).toBe('https://erp.example.com');
+		expect(normaliseOrigin('http://localhost:8080/')).toBe('http://localhost:8080');
+		expect(normaliseOrigin('chrome-extension://abc')).toBeUndefined();
+		expect(normaliseOrigin('file:///tmp/x')).toBeUndefined();
+		expect(normaliseOrigin('null')).toBeUndefined();
+		expect(normaliseOrigin(undefined)).toBeUndefined();
+	});
+});
+
+describe('wildcardForOrigin', () => {
+	it('builds a wildcard for subdomains while preserving scheme and port', () => {
+		expect(wildcardForOrigin('https://prod.erp.example.com')).toBe('https://*.erp.example.com');
+		expect(wildcardForOrigin('https://erp.example.com:8443')).toBe('https://*.example.com:8443');
+	});
+
+	it('returns undefined for bare domains, localhost, IPs and two-part public suffixes', () => {
+		expect(wildcardForOrigin('https://example.com')).toBeUndefined();
+		expect(wildcardForOrigin('http://localhost:8080')).toBeUndefined();
+		expect(wildcardForOrigin('http://127.0.0.1:8080')).toBeUndefined();
+		expect(wildcardForOrigin('http://[::1]:8080')).toBeUndefined();
+		expect(wildcardForOrigin('https://erp.co.uk')).toBeUndefined();
+		expect(wildcardForOrigin('https://erp.gouv.fr')).toBeUndefined();
 	});
 });

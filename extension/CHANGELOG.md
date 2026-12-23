@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- Autorisation en un clic des nouveaux serveurs Axelor depuis une notification VS Code (origine exacte ou `https://*.domaine`), sans avoir à éditer `axelorBridge.allowedOrigins` à la main.
+- Suppression des domaines tiers codés en dur dans `axelorBridge.allowedOrigins` (seul `http://localhost:8080` reste pré-autorisé par défaut ; l'extension Chrome se connecte sans réglage via son origine d'extension).
+
 ## 0.3.1
 
 - Le mode XML Axelor colore les blocs CDATA en JPQL, JavaScript ou Groovy selon leur balise. Les chemins des fichiers et leur historique sont conservés.
@@ -29,11 +34,10 @@
 ## 0.1.2
 
 - Les fichiers du champ « action XML » avec l'éditeur amélioré sont enregistrés en `.xml` (et non `.xml.txt`).
-- Les domaines nus `https://aos.pok.biz` et `https://aos.pok.mobi` sont autorisés par défaut.
 
 ## 0.1.1
 
-- Origines autorisées par défaut : `https://*.aos.pok.biz` et `https://*.aos.pok.mobi` (les sous-domaines génériques `https://*.exemple.com` sont acceptés).
+- Les sous-domaines génériques `https://*.exemple.com` sont acceptés dans `axelorBridge.allowedOrigins`.
 
 ## 0.1.0
 

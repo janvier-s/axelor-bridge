@@ -1,5 +1,5 @@
 import {editorInfo, findEditors, parseHash} from './axelor.js';
-import {Session} from './session.js';
+import {type BridgeTransport, Session} from './session.js';
 import {addButton, isBridgeNode, setButtonState} from './ui.js';
 
 /** Default port of the Axelor Bridge VS Code extension (`axelorBridge.serverPort`). */
@@ -37,7 +37,7 @@ function isOwnMutation(record: MutationRecord): boolean {
 }
 
 /** Adds the "Edit in VS Code" button to every code editor and keeps it there; returns a stop function. */
-export function startBridge(): () => void {
+export function startBridge(transport?: BridgeTransport): () => void {
 	/** Active sessions by record + field, so a re-rendered editor keeps its session. */
 	const sessions = new Map<string, Session>();
 
@@ -53,7 +53,7 @@ export function startBridge(): () => void {
 			return;
 		}
 
-		const session = new Session(element, port());
+		const session = new Session(element, port(), transport);
 		session.onStateChange = (state) => {
 			if (state === 'closed' && sessions.get(key) === session) {
 				sessions.delete(key);

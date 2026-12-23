@@ -13,12 +13,14 @@ Axelor Bridge est un fork de [GhostText pour VS Code](https://github.com/fregant
 
 ## Autre serveur Axelor
 
-Par défaut, le bridge fonctionne sur `http://localhost:8080`, `https://*.aos.pok.biz` et `https://*.aos.pok.mobi`. Pour votre propre serveur (par exemple `https://erp.exemple.com`), deux réglages sont nécessaires :
+Par défaut, seul `http://localhost:8080` est pré-autorisé côté VS Code.
 
-1. **Navigateur** : Tampermonkey → le script « Axelor ↔ VS Code bridge » → Réglages → **Correspondances utilisateur** → ajoutez `https://erp.exemple.com/*`.
-2. **VS Code** : dans le réglage `axelorBridge.allowedOrigins`, ajoutez `https://erp.exemple.com` (sans le chemin). `https://*.exemple.com` autorise tous les sous-domaines.
+- **Avec l'extension Chrome Axelor Bridge** : rien à configurer côté VS Code, la connexion passe par l'extension (comme GhostText).
+- **Avec le userscript Tampermonkey** :
+  1. **Navigateur** : Tampermonkey → le script « Axelor ↔ VS Code bridge » → Réglages → **Correspondances utilisateur** → ajoutez `https://erp.exemple.com/*`.
+  2. **VS Code** : au premier clic sur **Modifier dans VS Code**, une notification propose d'autoriser le serveur (ou `https://*.exemple.com`) en un clic et l'enregistre dans `axelorBridge.allowedOrigins`.
 
-Sans le premier réglage, le bouton n'apparaît pas. Sans le second, VS Code refuse la connexion. Seul `http://localhost:8080` est accepté en HTTP simple ; les autres serveurs doivent utiliser HTTPS, ou être ajoutés à `allowedOrigins` à vos risques.
+Vous pouvez aussi gérer la liste manuellement dans `axelorBridge.allowedOrigins` (`https://*.exemple.com` autorise tous les sous-domaines). Seul `http://localhost:8080` est accepté en HTTP simple par défaut ; les autres serveurs doivent utiliser HTTPS, ou être autorisés à vos risques.
 
 ## Fonctions
 
@@ -45,7 +47,7 @@ La première fenêtre écoute sur le port configuré. Fermez les fichiers et con
 | Réglage | Défaut | Rôle |
 | --- | --- | --- |
 | `axelorBridge.serverPort` | `4001` | Port du serveur local |
-| `axelorBridge.allowedOrigins` | `["http://localhost:8080", "https://*.aos.pok.biz", "https://*.aos.pok.mobi", "https://aos.pok.biz", "https://aos.pok.mobi"]` | Adresses Axelor autorisées |
+| `axelorBridge.allowedOrigins` | `["http://localhost:8080"]` | Adresses Axelor autorisées (complétée en un clic à la connexion) |
 | `axelorBridge.saveToAxelor` | `false` | Enregistrer dans Axelor à chaque enregistrement du fichier |
 | `axelorBridge.pollSeconds` | `30` | Fréquence de détection des enregistrements d'autres personnes |
 

@@ -5,6 +5,7 @@ import * as net from 'node:net';
 import {join} from 'node:path';
 import process from 'node:process';
 import * as vscode from 'vscode';
+import WebSocket from 'ws';
 import type {TestApi, Ui} from '../../source/axelor.js';
 import {History} from '../../source/history.js';
 import {recordRelPath} from '../../source/naming.js';
@@ -52,6 +53,7 @@ suite('axelor', () => {
 	teardown(async () => {
 		Object.assign(api.ui, original);
 		await vscode.workspace.getConfiguration('axelorBridge').update('saveToAxelor', undefined, vscode.ConfigurationTarget.Global);
+		await vscode.workspace.getConfiguration('axelorBridge').update('allowedOrigins', undefined, vscode.ConfigurationTarget.Global);
 		await vscode.workspace.getConfiguration('files').update('autoSave', undefined, vscode.ConfigurationTarget.Global);
 		await vscode.workspace.getConfiguration('files').update('autoSaveDelay', undefined, vscode.ConfigurationTarget.Global);
 		await vscode.commands.executeCommand('workbench.action.closeAllEditors');
@@ -664,5 +666,86 @@ suite('axelor', () => {
 			// eslint-disable-next-line no-await-in-loop
 			await sleep(100);
 		}
+	});
+
+	test('unknown origin can be approved in one click and buffers the first message', async () => {
+		const origin = 'https://erp.example.com';
+		api.ui.showWarningMessage = async (message, ...items) => {
+			calls.push({kind: 'warning', message, items});
+			await sleep(100);
+			return 'Autoriser';
+		};
+
+		const client = await connect(origin);
+		const axelor = {...meta(), origin};
+		client.send(textMessage('<action>approved</action>', axelor));
+		const editor = await waitFor('editor after approval', () => editorFor(axelor));
+		await waitFor('buffered text applied', () => editor.document.getText() === '<action>approved</action>');
+		assert.equal(calls.length, 1);
+		assert.ok(calls[0]!.items.includes('Autoriser'));
+		assert.ok(calls[0]!.items.includes('Autoriser https://*.example.com'));
+		const saved = vscode.workspace.getConfiguration('axelorBridge').get<string[]>('allowedOrigins', []);
+		assert.ok(saved.includes(origin), `expected ${origin} in ${JSON.stringify(saved)}`);
+		client.socket.close();
+	});
+
+	test('wildcard approval covers sibling subdomains without prompting again', async () => {
+		const firstOrigin = 'https://prod.erp.example.com';
+		const siblingOrigin = 'https://staging.erp.example.com';
+		api.ui.showWarningMessage = async (message, ...items) => {
+			calls.push({kind: 'warning', message, items});
+			return 'Autoriser https://*.erp.example.com';
+		};
+
+		const first = await connect(firstOrigin);
+		const axelor1 = {...meta(), origin: firstOrigin};
+		first.send(textMessage('<action>prod</action>', axelor1));
+		await waitFor('prod editor', () => editorFor(axelor1));
+		first.socket.close();
+
+		const sibling = await connect(siblingOrigin);
+		const axelor2 = {...meta(), origin: siblingOrigin};
+		sibling.send(textMessage('<action>staging</action>', axelor2));
+		await waitFor('staging editor', () => editorFor(axelor2));
+		assert.equal(calls.length, 1, 'no second prompt for sibling subdomain');
+		sibling.socket.close();
+	});
+
+	test('refused origin closes with 4003 and is not prompted again until config changes', async () => {
+		const origin = 'https://denied.example.com';
+		api.ui.showWarningMessage = async (message, ...items) => {
+			calls.push({kind: 'warning', message, items});
+			return 'Refuser';
+		};
+
+		const closeCodeFor = async () => new Promise<number>((resolve, reject) => {
+			const socket = new WebSocket(`ws://127.0.0.1:${port}`, {origin});
+			const timer = setTimeout(() => {
+				socket.terminate();
+				reject(new Error('timed out waiting for close'));
+			}, 5000);
+			socket.on('error', () => {/* Expected when refused */});
+			socket.once('close', (code) => {
+				clearTimeout(timer);
+				resolve(code);
+			});
+		});
+
+		assert.equal(await closeCodeFor(), 4003);
+		assert.equal(calls.length, 1);
+
+		assert.equal(await closeCodeFor(), 4003);
+		assert.equal(calls.length, 1, 'refused origin does not re-prompt');
+	});
+
+	test('chrome-extension origin connects without any prompt or allowlist entry', async () => {
+		const origin = 'chrome-extension://abcdefghijklmnop';
+		const client = await connect(origin);
+		const axelor = {...meta(), origin: 'https://any-axelor.example.org'};
+		client.send(textMessage('<action>ext</action>', axelor));
+		const editor = await waitFor('editor from extension', () => editorFor(axelor));
+		await waitFor('text from extension', () => editor.document.getText() === '<action>ext</action>');
+		assert.equal(calls.length, 0);
+		client.socket.close();
 	});
 });

@@ -1,7 +1,8 @@
 import * as http from 'node:http';
 import * as vscode from 'vscode';
-import {type WebSocket, WebSocketServer} from 'ws';
-import {isAllowedOrigin} from './origin.js';
+import {type RawData, type WebSocket, WebSocketServer} from 'ws';
+import {ui} from './axelor.js';
+import {isAllowedOrigin, normaliseOrigin, wildcardForOrigin} from './origin.js';
 import {type Subscriptions} from './vscode.js';
 
 let server: http.Server | undefined;
@@ -9,8 +10,150 @@ let server: http.Server | undefined;
 /** Close code sent to clients whose page origin is not allowed (the userscript shows it as a diagnostic). */
 export const ORIGIN_REJECTED = 4003;
 
+const DEFAULT_ALLOWED_ORIGINS = ['http://localhost:8080'];
+const MAX_PENDING_MESSAGES = 16;
+const MAX_PENDING_BYTES = 2 * 1024 * 1024;
+const allowButton = 'Autoriser';
+const denyButton = 'Refuser';
+
+/** In-flight approval prompts keyed by canonical origin, so simultaneous sockets trigger one prompt. */
+const pendingApprovals = new Map<string, Promise<boolean>>();
+/** Origins explicitly denied by the user during this session (cleared on server restart or config change). */
+const deniedOrigins = new Set<string>();
+
+export function clearDeniedOrigins(): void {
+	deniedOrigins.clear();
+}
+
 function getAllowedOrigins(): string[] {
-	return vscode.workspace.getConfiguration('axelorBridge').get<string[]>('allowedOrigins', ['http://localhost:8080', 'https://*.aos.pok.biz', 'https://*.aos.pok.mobi', 'https://aos.pok.biz', 'https://aos.pok.mobi']);
+	return vscode.workspace.getConfiguration('axelorBridge').get<string[]>('allowedOrigins', DEFAULT_ALLOWED_ORIGINS);
+}
+
+async function addAllowedOrigin(entry: string): Promise<void> {
+	const config = vscode.workspace.getConfiguration('axelorBridge');
+	const existing = config.inspect<string[]>('allowedOrigins')?.globalValue ?? getAllowedOrigins();
+	if (existing.includes(entry)) {
+		return;
+	}
+
+	await config.update('allowedOrigins', [...existing, entry], vscode.ConfigurationTarget.Global);
+}
+
+async function askOriginApproval(origin: string): Promise<boolean> {
+	const existing = pendingApprovals.get(origin);
+	if (existing) {
+		return existing;
+	}
+
+	const wildcard = wildcardForOrigin(origin);
+	const wildcardButton = wildcard ? `Autoriser ${wildcard}` : undefined;
+	const buttons = wildcardButton ? [allowButton, wildcardButton, denyButton] : [allowButton, denyButton];
+
+	const decision = (async () => {
+		const choice = await ui.showWarningMessage(
+			`Axelor Bridge : autoriser ${origin} à se connecter ?`,
+			...buttons,
+		);
+		if (choice === allowButton) {
+			await addAllowedOrigin(origin);
+			return true;
+		}
+
+		if (wildcard && choice === wildcardButton) {
+			await addAllowedOrigin(wildcard);
+			return true;
+		}
+
+		if (choice === denyButton) {
+			deniedOrigins.add(origin);
+		}
+
+		return false;
+	})().finally(() => {
+		pendingApprovals.delete(origin);
+	});
+
+	pendingApprovals.set(origin, decision);
+	return decision;
+}
+
+function byteLength(data: RawData): number {
+	if (Buffer.isBuffer(data)) {
+		return data.byteLength;
+	}
+
+	if (Array.isArray(data)) {
+		return data.reduce((total, chunk) => total + chunk.byteLength, 0);
+	}
+
+	return data.byteLength;
+}
+
+function handleUnapprovedOrigin(
+	socket: WebSocket,
+	request: http.IncomingMessage,
+	current: http.Server,
+	onConnection: (socket: WebSocket, request: http.IncomingMessage) => void,
+): void {
+	const rawOrigin = request.headers.origin;
+	const origin = normaliseOrigin(rawOrigin);
+	if (!origin || deniedOrigins.has(origin)) {
+		console.warn(`Axelor Bridge: rejected connection from origin ${rawOrigin ?? '(none)'}`);
+		socket.close(ORIGIN_REJECTED, 'Origin not allowed; add it to axelorBridge.allowedOrigins');
+		return;
+	}
+
+	const buffered: Array<{data: RawData; isBinary: boolean}> = [];
+	let bufferedBytes = 0;
+	let closed = false;
+
+	const onClose = () => {
+		closed = true;
+	};
+
+	const onMessage = (data: RawData, isBinary: boolean) => {
+		bufferedBytes += byteLength(data);
+		if (buffered.length >= MAX_PENDING_MESSAGES || bufferedBytes > MAX_PENDING_BYTES) {
+			socket.close(ORIGIN_REJECTED, 'Origin not allowed; add it to axelorBridge.allowedOrigins');
+			return;
+		}
+
+		buffered.push({data, isBinary});
+	};
+
+	socket.once('close', onClose);
+	socket.on('message', onMessage);
+
+	void askOriginApproval(origin).then((approved) => {
+		socket.off('close', onClose);
+		socket.off('message', onMessage);
+		if (closed || socket.readyState !== socket.OPEN) {
+			return;
+		}
+
+		if (server !== current) {
+			socket.close();
+			return;
+		}
+
+		if (!approved) {
+			console.warn(`Axelor Bridge: rejected connection from origin ${origin}`);
+			socket.close(ORIGIN_REJECTED, 'Origin not allowed; add it to axelorBridge.allowedOrigins');
+			return;
+		}
+
+		onConnection(socket, request);
+		for (const item of buffered) {
+			socket.emit('message', item.data, item.isBinary);
+		}
+	}, (error: unknown) => {
+		socket.off('close', onClose);
+		socket.off('message', onMessage);
+		console.error('Axelor Bridge: origin approval failed', error);
+		if (!closed && socket.readyState === socket.OPEN) {
+			socket.close(ORIGIN_REJECTED, 'Origin not allowed; add it to axelorBridge.allowedOrigins');
+		}
+	});
 }
 
 function getPort() {
@@ -87,6 +230,7 @@ export async function startServer(
 	onConnection: (socket: WebSocket, request: http.IncomingMessage) => void,
 ) {
 	console.log('Axelor Bridge: Server starting');
+	clearDeniedOrigins();
 	server?.close();
 	const current = http.createServer((request, response) => {
 		if (request.url !== '/transfer' || request.method !== 'POST') {
@@ -129,8 +273,7 @@ export async function startServer(
 		}
 		const {origin} = request.headers;
 		if (!isAllowedOrigin(origin, getAllowedOrigins())) {
-			console.warn(`Axelor Bridge: rejected connection from origin ${origin ?? '(none)'}`);
-			socket.close(ORIGIN_REJECTED, 'Origin not allowed; add it to axelorBridge.allowedOrigins');
+			handleUnapprovedOrigin(socket, request, current, onConnection);
 			return;
 		}
 

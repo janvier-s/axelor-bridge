@@ -42,6 +42,23 @@ type Monaco = {
 /** Answer of the extension's HTTP endpoint (GhostText protocol). */
 export type PingResponse = {ProtocolVersion?: number; WebSocketPort?: number; Axelor?: boolean};
 
+/** Minimal WebSocket shape used by `Session` (satisfied by native `WebSocket` and extension relays). */
+export type BridgeSocket = {
+	readonly readyState: number;
+	onopen: ((event: any) => unknown) | null;
+	onmessage: ((event: any) => unknown) | null;
+	onerror: ((event: any) => unknown) | null;
+	onclose: ((event: any) => unknown) | null;
+	send(data: string): void;
+	close(): void;
+};
+
+/** Optional custom transport (e.g. Chrome extension background worker) for VS Code ping and WebSocket. */
+export type BridgeTransport = {
+	ping(port: number): Promise<PingResponse>;
+	connect(port: number): BridgeSocket;
+};
+
 /** A WebSocket that closed before VS Code answered; `code` 4003 means the origin was rejected. */
 export class SocketClosedError extends Error {
 	constructor(public code: number, public reason: string) {
@@ -83,7 +100,7 @@ export class Session {
 	private info: EditorInfo | undefined;
 	private model: MonacoModel | undefined;
 	private subscription: {dispose(): void} | undefined;
-	private socket: WebSocket | undefined;
+	private socket: BridgeSocket | undefined;
 	private observer: MutationObserver | undefined;
 	private pollTimer: ReturnType<typeof setInterval> | undefined;
 	private sendTimer: ReturnType<typeof setTimeout> | undefined;
@@ -111,7 +128,11 @@ export class Session {
 	/** How long reloadAndApply waits for Axelor to show the server text (tests shorten it). */
 	protected reloadTimeout = RELOAD_TIMEOUT;
 
-	constructor(private element: HTMLElement, private readonly port: number) {
+	constructor(
+		private element: HTMLElement,
+		private readonly port: number,
+		private readonly transport?: BridgeTransport,
+	) {
 		this.info = editorInfo(element);
 		this.field = this.info?.field ?? '';
 	}
@@ -185,6 +206,10 @@ export class Session {
 	// ---- Connection -------------------------------------------------------------------------
 
 	private async ping(): Promise<PingResponse> {
+		if (this.transport) {
+			return this.transport.ping(this.port);
+		}
+
 		let response: Response;
 		try {
 			response = await fetch(`http://${HOST}:${this.port}/`);
@@ -213,7 +238,9 @@ export class Session {
 	/** Opens the socket and sends the first text message; resolves once it is sent. */
 	private async connect(port: number): Promise<void> {
 		return new Promise((resolve, reject) => {
-			const socket = new WebSocket(`ws://${HOST}:${port}`);
+			const socket: BridgeSocket = this.transport
+				? this.transport.connect(port)
+				: new WebSocket(`ws://${HOST}:${port}`);
 			this.socket = socket;
 			let opened = false;
 			socket.onopen = () => {

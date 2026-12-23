@@ -6,13 +6,10 @@
 // @license      MIT
 // @match        http://localhost:*/*
 // @match        http://127.0.0.1:*/*
-// @match        https://*.aos.pok.biz/*
-// @match        https://*.aos.pok.mobi/*
-// @match        https://aos.pok.biz/*
-// @match        https://aos.pok.mobi/*
 // @grant        none
 // @run-at       document-idle
 // ==/UserScript==
 //
+// Ajoutez votre serveur Axelor dans les « Correspondances utilisateur » Tampermonkey (ex. https://erp.exemple.com/*).
 // Talks to the extension with the GhostText protocol; the extension is based on
 // GhostText for VS Code by Federico Brigante (MIT).
